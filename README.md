@@ -1,3 +1,13 @@
+<p align="center">
+  <img src=".github/assets/hl-peers-readme-banner-1600x440.png" width="100%" alt="hl-peers: pick better peers and write a safe override file. Hyperliquid Peer API SDKs in Elixir, TypeScript, Rust and Python.">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src=".github/assets/badge-oss-mit.svg" height="26" alt="License: MIT, open source"></a>
+  <img src=".github/assets/badge-peer-api.svg" height="26" alt="Peer API, live">
+  <a href="https://github.com/HypervisorLabs/hl-peers/tags"><img src="https://img.shields.io/github/v/tag/HypervisorLabs/hl-peers?label=version&labelColor=091124&color=00F0D0&style=for-the-badge" height="26" alt="Latest tag"></a>
+</p>
+
 # hl-peers
 
 Client libraries for the **Hyperliquid Peer API** (`https://api.hypervisor.gg`) in
