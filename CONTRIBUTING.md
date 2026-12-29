@@ -5,13 +5,12 @@
 | you are changing | do it in |
 |---|---|
 | behaviour every client shares | `CLIENT_SPEC.md`, **then** all four clients |
-| the wire contract | upstream, then re-copy and re-redact (`spec/SOURCE.md`) |
+| the wire contract | upstream, then re-copy (`spec/SOURCE.md`) |
 | a fixture | `tools/gen_fixtures.py`, then regenerate — never by hand |
 | one language | that language's directory, and nothing else |
 
 🔴 **`spec/peer-api-v1.openapi.yaml` is a copy and is never edited here for
-content** — only for the redactions `spec/SOURCE.md` lists, which strip producer
-hostnames and internal paths. If the spec is wrong, fix it upstream. If the spec is *ambiguous for a client
+content** (`spec/SOURCE.md`). If the spec is wrong, fix it upstream. If the spec is *ambiguous for a client
 author*, that is not a spec bug — resolve it in `CLIENT_SPEC.md` §10 and list the
 decision there, so all four clients resolve it the same way.
 

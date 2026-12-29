@@ -1,6 +1,6 @@
 # The Python client — fuller guide
 
-Package `hl-peers` (version 1.2.0), import
+Package `hl-peers` (version 1.3.0), import
 `hl_peers`. Python ≥ 3.9, no required runtime dependencies, fully typed
 (`py.typed` ships in the wheel). It talks to `https://api.hypervisor.gg` by
 default, on plain paths at the host root.
@@ -454,9 +454,11 @@ canonical form, not the server's key order; the golden test pins
 `validate()` first, so an invalid config never reaches the filesystem. Then:
 identical bytes → no-op; `dry_run` → unified diff and nothing written; optional
 `.bak` with a UTC stamp (the only clock this module reads, and it is
-injectable); then temp file in the **same directory**, fsync, `os.replace`,
-fsync the directory. Permissions are preserved, never widened, and `0600` for a
-new file unless `file_mode=` says otherwise.
+injectable; a name that is taken becomes `.1.bak`, `.2.bak`, …); then temp file
+in the **same directory**, fsync, `os.replace`, fsync the directory. Permissions
+are preserved, never widened, and `0600` for a new file unless `file_mode=` says
+otherwise. Owner and group are kept where the system allows it, on the backup
+too; otherwise the file is written and `owner_not_preserved` is warned.
 
 🪤 The permission option is **`file_mode`** (`save`, `update_gossip_config`,
 `--file-mode`). `mode` is the merge strategy of §6.5 and nothing else — the two

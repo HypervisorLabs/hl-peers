@@ -7,10 +7,12 @@ import os
 import stat
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Tuple
 
 import pytest
 
 from hl_peers import GossipConfig, Invalid, NotFound, default_config_path
+from hl_peers.gossip import WARNING_CODES
 
 MINIMAL = {"chain": "Mainnet", "root_node_ips": [{"Ip": "192.0.2.10"}], "try_new_peers": False}
 
@@ -222,3 +224,109 @@ def test_save_refuses_a_symlink_into_a_missing_directory(tmp_path: Path) -> None
     with pytest.raises(Invalid) as excinfo:
         config().save(str(link))
     assert excinfo.value.parameter == "path"
+
+
+# ---------------------------------------------------------------------------
+# owner and group, and backups taken in the same second
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def other_owner() -> Tuple[int, int]:
+    """A uid/gid pair, not our own default, that this test user may set."""
+    if os.geteuid() == 0:
+        return 12345, 12346
+    for gid in os.getgroups():
+        if gid != os.getegid():
+            return os.geteuid(), gid
+    pytest.skip("needs root or a secondary group")
+
+
+def owner_of(path: Path) -> Tuple[int, int]:
+    info = path.stat()
+    return info.st_uid, info.st_gid
+
+
+def test_save_keeps_the_owner_and_group_of_an_existing_file(
+    tmp_path: Path, other_owner: Tuple[int, int]
+) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    config().save(str(path))
+    os.chown(path, *other_owner)
+    result = config().add_root_ip("192.0.2.99").save(str(path), backup=True)
+    assert result.written
+    assert owner_of(path) == other_owner
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert result.backup_path is not None
+    assert owner_of(Path(result.backup_path)) == other_owner
+    assert "owner_not_preserved" not in result.warning_codes
+
+
+def test_save_warns_when_it_may_not_keep_the_owner(
+    tmp_path: Path, other_owner: Tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    config().save(str(path))
+    os.chown(path, *other_owner)
+
+    def refuse(*args: object, **kw: object) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "fchown", refuse)
+    result = config().add_root_ip("192.0.2.99").save(str(path))
+    assert result.written
+    assert "owner_not_preserved" in result.warning_codes
+
+
+@pytest.mark.parametrize("may_change", ["everything", "group", "nothing"])
+def test_save_asks_for_the_owner_first_and_then_for_the_group_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, may_change: str
+) -> None:
+    """The same rule with a pretended owner, so it needs no privilege."""
+    path = tmp_path / "override_gossip_config.json"
+    config().save(str(path))
+    real_stat = os.stat
+
+    def owned_by_another(name, *args, **kw):  # type: ignore[no-untyped-def]
+        info = real_stat(name, *args, **kw)
+        if name != str(path):
+            return info
+        fields = list(info)
+        fields[4:6] = [12345, 12346]
+        return os.stat_result(fields)
+
+    asked = []
+
+    def fchown(fd: int, uid: int, gid: int) -> None:
+        asked.append((uid, gid))
+        if may_change == "nothing" or (may_change == "group" and uid != -1):
+            raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "stat", owned_by_another)
+    monkeypatch.setattr(os, "fchown", fchown)
+    result = config().add_root_ip("192.0.2.99").save(str(path))
+
+    assert result.written
+    first_only = may_change == "everything"
+    assert asked == [(12345, 12346)] + ([] if first_only else [(-1, 12346)])
+    assert ("owner_not_preserved" in result.warning_codes) is not first_only
+    assert set(result.warning_codes) <= set(WARNING_CODES)
+
+
+def test_backups_in_the_same_second_never_overwrite_each_other(tmp_path: Path) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    config().save(str(path))
+    os.chmod(path, 0o640)
+    versions = [path.read_text(encoding="utf-8")]
+    frozen = datetime(2026, 9, 21, 2, 35, 0, tzinfo=timezone.utc)
+    backups = []
+    edited = config()
+    for last in (97, 98, 99):
+        edited.add_root_ip("192.0.2.%d" % last)
+        result = edited.save(str(path), backup=True, now=lambda: frozen)
+        assert result.backup_path is not None
+        backups.append(result.backup_path)
+        versions.append(path.read_text(encoding="utf-8"))
+
+    stamp = str(path) + ".20260921T023500Z"
+    assert backups == [stamp + ".bak", stamp + ".1.bak", stamp + ".2.bak"]
+    assert [Path(b).read_text(encoding="utf-8") for b in backups] == versions[:3]
+    assert {stat.S_IMODE(Path(b).stat().st_mode) for b in backups} == {0o640}

@@ -1,6 +1,6 @@
 {
   "name": "network_map_summary",
-  "description": "/network-map/summary — the envelope plus zero-filled connectable, serves_mempool and auction counts, without nodes/edges/truncated. The live server also sends `cities` + `attribution` here, which the upstream schema does not list (CLIENT_SPEC §10 D-S).",
+  "description": "/network-map/summary — the envelope plus zero-filled connectable, serves_mempool and auction counts, without nodes/edges/truncated. `cities` + `attribution` are the same keys as on the graph (CLIENT_SPEC §10 D-S).",
   "request": {
     "method": "GET",
     "path": "/network-map/summary",

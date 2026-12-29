@@ -13,7 +13,7 @@
     "status": 200,
     "headers": {
       "Content-Type": "application/json",
-      "ETag": "\"sha256-5d61e7ea0250dab3\"",
+      "ETag": "\"sha256-7834a3742d731082\"",
       "Cache-Control": "public, max-age=60, stale-while-revalidate=240",
       "API-Version": "1",
       "RateLimit-Limit": "20",
@@ -57,23 +57,22 @@
             "sentry"
           ],
           "feeders": [],
-          "last_seen": "2026-09-21T02:34:58Z",
+          "last_seen": "2026-09-21T02:30:00Z",
           "uptime": 0.97,
           "version": null,
           "mempool": {
             "serves": true,
-            "last_checked": "2026-09-21T02:30:00Z",
-            "verdict": "serves",
-            "first_frame_ms": 412,
-            "source": "probe",
-            "last_confirmed": "2026-09-21T02:30:00Z",
-            "last_attempted": "2026-09-21T02:30:00Z"
+            "verdict": null,
+            "last_confirmed": null,
+            "last_attempted": null,
+            "last_tx_seen": null
           },
           "auction": {
             "status": "holds_slot",
             "slot": 3,
             "since": "2026-09-20T11:00:00Z",
-            "last_bid_at": "2026-09-20T10:59:12Z"
+            "last_bid_at": "2026-09-20T11:00:00Z",
+            "label": "Holds slot 3 (since 2026-09-20 11:00 UTC)"
           }
         },
         {
@@ -98,23 +97,22 @@
           "connectable": "yes",
           "labels": [],
           "feeders": [],
-          "last_seen": "2026-09-21T02:34:58Z",
+          "last_seen": "2026-09-21T02:30:00Z",
           "uptime": 0.97,
           "version": null,
           "mempool": {
             "serves": true,
-            "last_checked": "2026-09-21T02:30:00Z",
-            "verdict": "serves",
-            "first_frame_ms": 95,
-            "source": "probe",
-            "last_confirmed": "2026-09-21T02:30:00Z",
-            "last_attempted": "2026-09-21T02:30:00Z"
+            "verdict": null,
+            "last_confirmed": null,
+            "last_attempted": null,
+            "last_tx_seen": null
           },
           "auction": {
             "status": "bidding",
             "slot": null,
             "since": null,
-            "last_bid_at": "2026-09-21T01:10:00Z"
+            "last_bid_at": "2026-09-21T01:00:00Z",
+            "label": "Named in a bid (last 6 h)"
           }
         }
       ]

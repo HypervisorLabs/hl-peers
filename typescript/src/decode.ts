@@ -133,12 +133,10 @@ export const PEER_FIELDS = Object.freeze([
 
 export const PEER_MEMPOOL_FIELDS = Object.freeze([
   'serves',
-  'last_checked',
   'verdict',
-  'first_frame_ms',
-  'source',
   'last_confirmed',
   'last_attempted',
+  'last_tx_seen',
 ] as const);
 
 export const PEER_AUCTION_FIELDS = Object.freeze([
@@ -146,6 +144,7 @@ export const PEER_AUCTION_FIELDS = Object.freeze([
   'slot',
   'since',
   'last_bid_at',
+  'label',
 ] as const);
 
 export const NETWORK_MAP_EDGE_FIELDS = Object.freeze(['from', 'to', 'span'] as const);
@@ -196,12 +195,10 @@ export function decodeMempool(raw: unknown): PeerMempool {
   const o = isObject(raw) ? raw : {};
   return {
     serves: bool(o['serves']),
-    last_checked: str(o['last_checked']),
     verdict: str(o['verdict']),
-    first_frame_ms: num(o['first_frame_ms']),
-    source: str(o['source']),
     last_confirmed: str(o['last_confirmed']),
     last_attempted: str(o['last_attempted']),
+    last_tx_seen: str(o['last_tx_seen']),
   };
 }
 
@@ -213,6 +210,7 @@ export function decodeAuction(raw: unknown): PeerAuction {
     slot: num(o['slot']),
     since: str(o['since']),
     last_bid_at: str(o['last_bid_at']),
+    label: str(o['label']),
   };
 }
 

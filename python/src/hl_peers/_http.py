@@ -70,7 +70,7 @@ __all__ = [
 ]
 
 #: The library version, sent in the default ``User-Agent``.
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 USER_AGENT = "hl-peers-python/%s" % VERSION
 
 #: The public API host (CLIENT_SPEC §1). Resolution order, evaluated once at
@@ -453,11 +453,27 @@ def request_headers(
     extra: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
     headers = {"Accept": "application/json", "User-Agent": user_agent}
+    api_key = _clean_key(api_key)
     if api_key:
         headers["Authorization"] = "Bearer %s" % api_key
     if extra:
         headers.update({k: v for k, v in extra.items() if v is not None})
     return headers
+
+
+def _clean_key(api_key: Optional[str]) -> Optional[str]:
+    """Drop a stray line ending (an env file with Windows line endings, a file
+    read without strip) and refuse any other control character: the HTTP stack
+    would refuse the header and quote the whole key in its error text. A character
+    outside ASCII (a byte order mark, a typographic quote) is refused too."""
+    if not api_key:
+        return api_key
+    api_key = api_key.strip()
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in api_key):
+        raise Invalid("api_key", "it contains a control character (value not shown)")
+    if not api_key.isascii():
+        raise Invalid("api_key", "it contains a non-ASCII character (value not shown)")
+    return api_key
 
 
 def redact_key(api_key: Optional[str]) -> str:

@@ -3,7 +3,7 @@
 A client for the Hyperliquid **Peer API**, and an offline editor for hl-node's
 `override_gossip_config.json`. Implements [`CLIENT_SPEC.md`](../CLIENT_SPEC.md).
 
-**Version 1.2.0**, tracking the live API at **`https://api.hypervisor.gg`**
+**Version 1.3.0**, tracking the live API at **`https://api.hypervisor.gg`**
 (plain paths at the host root: `/peers`, `/peers/{ip}`, `/peers/facets`,
 `/network-map/graph`, `/network-map/summary`). 
 
@@ -13,7 +13,7 @@ From git or by path:
 
 ```toml
 [dependencies]
-hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers" }   # the crate lives in rust/
+hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers", tag = "v1.3.0" }
 # or
 hl-peers = { path = "../hl-peers/rust" }
 # offline config editing only — no HTTP dependency at all:
@@ -22,7 +22,7 @@ hl-peers = { path = "…", default-features = false }
 hl-peers = { path = "…", features = ["blocking"] }   # or ["cli"]
 ```
 
-A crates.io release of `hl-peers` will follow.
+The crate is not on crates.io yet.
 
 ---
 
@@ -50,7 +50,7 @@ use hl_peers::{Client, Geo, PeerQuery};
 # async fn run() -> hl_peers::Result<()> {
 let client = Client::builder()
     // .base_url("https://api.hypervisor.gg")   // the default; or $HL_PEER_API_BASE_URL
-    .api_key("hlp_live_…")                      // optional: anonymous is a supported tier
+    .api_key("hlp_…")                      // optional: anonymous is a supported tier
     // .max_retries(3)                          // opt in: auto-retry is OFF by default
     .build()?;
 
@@ -125,7 +125,7 @@ use hl_peers::{AuctionStatus, PeerQuery};
 let q = PeerQuery::mempool_servers().cc(["DE"]);
 assert_eq!(q.to_query_string().unwrap(), "cc=DE&serves_mempool=true");
 
-// Peers holding a read-priority slot, or bidding for one.
+// Peers holding a read-priority auction seat, or bidding for one.
 let q = PeerQuery::new().auction([Some(AuctionStatus::HoldsSlot), Some(AuctionStatus::Bidding)]);
 assert_eq!(q.to_query_string().unwrap(), "auction=holds_slot%2Cbidding");
 
@@ -141,7 +141,7 @@ to that, never to an error:
 ```rust
 # use hl_peers::{AuctionStatus, Peer};
 let p: Peer = serde_json::from_str(r#"{"id":"192.0.2.10",
-    "mempool":{"serves":true,"last_checked":"2026-09-21T02:30:00Z","verdict":"serves","first_frame_ms":412,"source":"probe"},
+    "mempool":{"serves":true},
     "auction":{"status":"holds_slot","slot":3,"since":"2026-09-20T11:00:00Z","last_bid_at":null}}"#).unwrap();
 assert_eq!(p.mempool.serves, Some(true));
 assert_eq!(p.auction.status, Some(AuctionStatus::HoldsSlot));
@@ -150,7 +150,7 @@ let old: Peer = serde_json::from_str(r#"{"id":"192.0.2.11"}"#).unwrap();
 assert_eq!(old.mempool.serves, None);   // unknown — NOT false
 ```
 
-`Peer` also carries The geo fields `cc`, `cc_confidence`
+`Peer` also carries the geo fields `cc`, `cc_confidence`
 (`high`/`medium`/`low`), `cc_source` (`cloud-range`/`db`),
 `asn`, `org`, plus `uptime` and `feeders`; the envelope carries `attribution`
 (the geo-data notice to display alongside them).

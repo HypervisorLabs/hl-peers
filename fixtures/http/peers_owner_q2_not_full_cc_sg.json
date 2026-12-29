@@ -14,7 +14,7 @@
     "status": 200,
     "headers": {
       "Content-Type": "application/json",
-      "ETag": "\"sha256-59ea75a9aedd620c\"",
+      "ETag": "\"sha256-a1943e64cb856504\"",
       "Cache-Control": "public, max-age=60, stale-while-revalidate=240",
       "API-Version": "1",
       "RateLimit-Limit": "20",
@@ -56,23 +56,22 @@
           "connectable": "yes",
           "labels": [],
           "feeders": [],
-          "last_seen": "2026-09-21T02:34:58Z",
+          "last_seen": "2026-09-21T02:30:00Z",
           "uptime": 0.97,
           "version": null,
           "mempool": {
             "serves": true,
-            "last_checked": "2026-09-21T02:30:00Z",
-            "verdict": "serves",
-            "first_frame_ms": 95,
-            "source": "probe",
-            "last_confirmed": "2026-09-21T02:30:00Z",
-            "last_attempted": "2026-09-21T02:30:00Z"
+            "verdict": null,
+            "last_confirmed": null,
+            "last_attempted": null,
+            "last_tx_seen": null
           },
           "auction": {
             "status": "bidding",
             "slot": null,
             "since": null,
-            "last_bid_at": "2026-09-21T01:10:00Z"
+            "last_bid_at": "2026-09-21T01:00:00Z",
+            "label": "Named in a bid (last 6 h)"
           }
         }
       ]

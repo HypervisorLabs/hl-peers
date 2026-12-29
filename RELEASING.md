@@ -23,18 +23,21 @@ equal every package's version, or the run fails before anything else. The full
 CI gate set (`ci.yml`) runs first, then each package is built once; the publish
 jobs take those built artifacts.
 
+Every tag also gets a GitHub release with the four built packages attached. That
+needs no registry, and the TypeScript install line in the READMEs points at it.
+
 ## Cutting a release
 
 1. Bump the version in `typescript/package.json` (and `package-lock.json`),
    `typescript/src/client.ts`, `rust/Cargo.toml` (and `Cargo.lock`),
    `python/pyproject.toml`, `python/src/hl_peers/{__init__,_http}.py`,
-   `elixir/mix.exs`, the user-agent tests and the version lines in the READMEs
-   and `docs/`. `grep -rn '<old version>'` finds them.
+   `elixir/mix.exs`, the user-agent tests, and the version and install lines in
+   the READMEs and `docs/`. `grep -rn '<old version>'` finds them.
 2. Move each changelog's Unreleased entries under the new version.
 3. Run `python3 tools/gen_fixtures.py` (fixtures must not change) and every
    language's gates (each README lists them). Merge to `main` and wait for CI.
-4. Only when publishing is wanted: set the credentials and `HL_PEERS_PUBLISH`,
-   then push the tag: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
+4. For the registries, set the credentials and `HL_PEERS_PUBLISH` first. Then
+   push the tag: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
 5. Afterwards, set `HL_PEERS_PUBLISH` back to anything but `true` if the next
    tag should not publish.
 

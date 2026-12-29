@@ -113,14 +113,12 @@ test('a peer decodes with three-state enums unfolded and unknown keys kept', asy
   // 🔴 an all-null mempool/auction object is UNKNOWN, never false
   assert.deepEqual(sentry.mempool, {
     serves: null,
-    last_checked: null,
     verdict: null,
-    first_frame_ms: null,
-    source: null,
     last_confirmed: null,
     last_attempted: null,
+    last_tx_seen: null,
   });
-  assert.deepEqual(sentry.auction, { status: null, slot: null, since: null, last_bid_at: null });
+  assert.deepEqual(sentry.auction, { status: null, slot: null, since: null, last_bid_at: null, label: null });
 });
 
 test('API-Version is exposed on every result and every error, and never validated', async () => {
@@ -159,14 +157,12 @@ test('a peer that omits mempool/auction decodes them to the all-null objects', (
   const p = decodePeer({ id: '192.0.2.1', legacy_field: 7 });
   assert.deepEqual(p.mempool, {
     serves: null,
-    last_checked: null,
     verdict: null,
-    first_frame_ms: null,
-    source: null,
     last_confirmed: null,
     last_attempted: null,
+    last_tx_seen: null,
   });
-  assert.deepEqual(p.auction, { status: null, slot: null, since: null, last_bid_at: null });
+  assert.deepEqual(p.auction, { status: null, slot: null, since: null, last_bid_at: null, label: null });
   // a key this version does not model lands in extra
   assert.deepEqual(p.extra, { legacy_field: 7 });
   assert.equal(p.feeders, null);
@@ -339,18 +335,17 @@ test('owner query 1 whole: mempoolServers().cc(DE) decodes typed mempool/auction
   const p = res.peers[0]!;
   assert.deepEqual(p.mempool, {
     serves: true,
-    last_checked: '2026-09-21T02:30:00Z',
-    verdict: 'serves',
-    first_frame_ms: 412,
-    source: 'probe',
-    last_confirmed: '2026-09-21T02:30:00Z',
-    last_attempted: '2026-09-21T02:30:00Z',
+    verdict: null,
+    last_confirmed: null,
+    last_attempted: null,
+    last_tx_seen: null,
   });
   assert.deepEqual(p.auction, {
     status: 'holds_slot',
     slot: 3,
     since: '2026-09-20T11:00:00Z',
-    last_bid_at: '2026-09-20T10:59:12Z',
+    last_bid_at: '2026-09-20T11:00:00Z',
+    label: 'Holds slot 3 (since 2026-09-20 11:00 UTC)',
   });
 });
 
@@ -372,10 +367,10 @@ test('auction=holds_slot,bidding decodes both standings', async () => {
   );
   assert.deepEqual(calls, ['/peers?auction=holds_slot%2Cbidding']);
   assert.deepEqual(
-    res.peers.map((p) => [p.id, p.auction.status, p.auction.slot, p.mempool.source]),
+    res.peers.map((p) => [p.id, p.auction.status, p.auction.slot, p.mempool.serves]),
     [
-      ['192.0.2.10', 'holds_slot', 3, 'probe'],
-      ['198.51.100.7', 'bidding', null, 'probe'],
+      ['192.0.2.10', 'holds_slot', 3, true],
+      ['198.51.100.7', 'bidding', null, true],
     ],
   );
 });
@@ -1270,23 +1265,18 @@ test('every http fixture is reachable through the injected fetch', () => {
   assert.deepEqual([...onDisk].sort(), [...names].sort(), 'no fixture goes unexercised');
 });
 
-test('served_previously: serves null, the verdict and both new timestamps decode as sent', () => {
+test('mempool: keys the client does not know are ignored', () => {
   const p = decodePeer({
     id: '192.0.2.9',
-    mempool: {
-      serves: null,
-      last_checked: '2026-08-16T04:00:00Z',
-      verdict: 'served_previously',
-      first_frame_ms: null,
-      source: 'probe',
-      last_confirmed: '2026-08-16T04:00:00Z',
-      last_attempted: '2026-10-23T09:00:00Z',
-    },
+    mempool: { serves: false, verdict: null, a_new_key: 1 },
   });
-  assert.equal(p.mempool.serves, null);
-  assert.equal(p.mempool.verdict, 'served_previously');
-  assert.equal(p.mempool.last_confirmed, '2026-08-16T04:00:00Z');
-  assert.equal(p.mempool.last_attempted, '2026-10-23T09:00:00Z');
+  assert.deepEqual(p.mempool, {
+    serves: false,
+    verdict: null,
+    last_confirmed: null,
+    last_attempted: null,
+    last_tx_seen: null,
+  });
 });
 
 test('splitClientBlocks is sent as split_client_blocks', () => {

@@ -40,10 +40,12 @@ jobs:
       - name: Lint the OpenAPI copy
         run: npx --yes @redocly/cli@latest lint spec/peer-api-v1.openapi.yaml
 
-      - name: The OpenAPI copy carries no producer hostname or internal path
+      - name: Public files check (runs only where the pattern is configured)
+        env:
+          REDACTION_PATTERN: ${{ secrets.REDACTION_PATTERN }}
         run: |
-          if grep -nEi 'hlnode|/proc/|docs/plans/|docs/api/' spec/peer-api-v1.openapi.yaml; then
-            echo "::error::spec/peer-api-v1.openapi.yaml leaks internal detail - see spec/SOURCE.md"
+          if [ -n "$REDACTION_PATTERN" ] && git grep -lEi -e "$REDACTION_PATTERN" -- . ; then
+            echo "::error::reword the files listed above"
             exit 1
           fi
 

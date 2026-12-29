@@ -65,31 +65,19 @@ export type AuctionStatus = 'holds_slot' | 'bidding' | 'bid_before';
  */
 export interface PeerMempool {
   /**
-   * `true`: a serve was confirmed within the last 48 hours. `null`: unknown,
-   * inconclusive, or served previously (see `verdict`). `false`: does not serve.
+   * `true`: the peer was seen sending mempool transactions in the last 7 days.
+   * `false`: it did not. `null`: unknown, which is not "no". Changes at most
+   * once an hour.
    */
   readonly serves: boolean | null;
-  /**
-   * Kept for compatibility: equals `last_confirmed` when the peer has a
-   * confirmation, otherwise when the verdict was last observed. Wire string.
-   */
-  readonly last_checked: string | null;
-  /**
-   * Machine token for the outcome (e.g. `serves`, `served_previously`: a serve
-   * was confirmed, but not within the last 48 hours). An **open** set, never
-   * validated: render an unknown token as plain text.
-   */
+  /** @deprecated Always `null`. */
   readonly verdict: string | null;
-  /** Milliseconds to the first mempool message, or `null`. */
-  readonly first_frame_ms: number | null;
-  /**
-   * `probe`: observed by our network probing; `null` when there is no verdict. Open set.
-   */
-  readonly source: 'probe' | (string & {}) | null;
-  /** ISO-8601 instant a serve was last confirmed, or `null` (never / older server). */
+  /** @deprecated Always `null`. */
   readonly last_confirmed: string | null;
-  /** ISO-8601 instant the peer's mempool was last checked, any outcome, or `null`. */
+  /** @deprecated Always `null`. */
   readonly last_attempted: string | null;
+  /** @deprecated Always `null`. */
+  readonly last_tx_seen: string | null;
 }
 
 /**
@@ -104,6 +92,8 @@ export interface PeerAuction {
   readonly since: string | null;
   /** ISO-8601, kept as the wire string. */
   readonly last_bid_at: string | null;
+  /** The status as display text, or `null`. */
+  readonly label: string | null;
 }
 
 /** Sort keys. A closed enum; an unknown value is a server 400. */
@@ -382,7 +372,7 @@ export interface NetworkMapSummaryBase {
   readonly fromCache: boolean;
   readonly status: number;
   readonly apiVersion: string | null;
-  /** `count: null` when the producer publishes its own nodes as ordinary rows. */
+  /** Reserved: `count` is always `null` today. */
   readonly operatorNodes: { readonly count: number | null };
   readonly nodeCount: number | null;
   readonly edgeCount: number | null;

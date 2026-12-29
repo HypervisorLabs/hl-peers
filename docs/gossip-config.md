@@ -169,6 +169,11 @@ hl-peers gossip update --path ~/override_gossip_config.json \
 # generate to stdout and place it yourself — the safest option
 hl-peers gossip update --cc DE --max-roots 8 --stdout
 
+# the same, starting from your file: what it has besides the roots stays in the
+# output. Send it to another file, because `>` empties its target first
+hl-peers gossip update --path ~/override_gossip_config.json \
+    --cc DE --max-roots 8 --stdout > new_gossip_config.json
+
 # write it, keeping two peers you have pinned by hand
 hl-peers gossip update --path ~/override_gossip_config.json \
     --cc DE --max-roots 8 \
@@ -177,5 +182,5 @@ hl-peers gossip update --path ~/override_gossip_config.json \
 
 🪤 One last trap, and it is the reason this API exists. The info API's
 `gossipRootIps` is a small directory of **foundation sentries**, the hardest tier to
-get a slot with. `--tier 1 --accepting` is usually a much better seed set than the
+get accepted by. `--tier 1 --accepting` is usually a much better seed set than the
 published root list.

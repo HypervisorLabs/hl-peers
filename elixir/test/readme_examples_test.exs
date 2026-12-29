@@ -174,13 +174,12 @@ defmodule HlPeers.ReadmeExamplesTest do
 
     rows =
       for peer <- page.peers do
-        {peer.id, peer.mempool.serves, peer.mempool.source, peer.auction.status,
-         peer.auction.slot}
+        {peer.id, peer.mempool.serves, peer.auction.status, peer.auction.slot}
       end
 
     assert rows == [
-             {"192.0.2.10", true, "probe", "holds_slot", 3},
-             {"198.51.100.7", true, "probe", "bidding", nil}
+             {"192.0.2.10", true, "holds_slot", 3},
+             {"198.51.100.7", true, "bidding", nil}
            ]
   end
 

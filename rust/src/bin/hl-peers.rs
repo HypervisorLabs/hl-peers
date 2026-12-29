@@ -102,7 +102,7 @@ enum GossipCmd {
     },
     /// Query the API and update the file's root_node_ips.
     Update {
-        #[arg(long)]
+        #[arg(long, required_unless_present = "stdout")]
         path: Option<PathBuf>,
         #[command(flatten)]
         filters: Filters,
@@ -467,7 +467,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 merge = merge.with_try_new_peers(false);
             }
 
-            let opts = UpdateOpts::default()
+            let mut opts = UpdateOpts::default()
                 .with_merge(merge)
                 .with_save({
                     let mut so = SaveOpts::default()
@@ -479,16 +479,13 @@ fn run(cli: &Cli) -> Result<(), Error> {
                     so
                 })
                 .with_no_write(*stdout);
+            if let Some(n) = n_gossip_peers {
+                opts = opts.with_n_gossip_peers(*n);
+            }
 
             let client = build_client(cli)?;
             let query = filters.to_query()?;
-            let mut res =
-                client.update_gossip_config(&query, path.as_deref().filter(|_| !*stdout), &opts)?;
-
-            if let Some(n) = n_gossip_peers {
-                res.config.set_n_gossip_peers(*n)?;
-                res.json = res.config.to_json();
-            }
+            let res = client.update_gossip_config(&query, path.as_deref(), &opts)?;
 
             print_warnings(&res.warnings, cli.quiet);
 

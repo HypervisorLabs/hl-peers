@@ -59,7 +59,7 @@ test('example 01: quickstart', async () => {
 test('example 02: the owner queries', async () => {
   const out = await ownerQueries.run(client());
   assert.equal(out['inDe'], 2);
-  assert.deepEqual(out['mempoolInDe'], ['192.0.2.10:probe']);
+  assert.deepEqual(out['mempoolInDe'], ['192.0.2.10:true']);
   // 🪤 the owner-query fixtures are single-page on purpose: total == count
   assert.equal(out['notFullSg'], 1);
   assert.equal(out['tier1Total'], 1);

@@ -9,7 +9,8 @@ normative source is `../spec/peer-api-v1.openapi.yaml` and `../CLIENT_SPEC.md`.
 ## The shape of an answer
 
 Every successful body carries an envelope: `version`, `available`, `stale`,
-`chain`, `generated_at`, `next_sweep_at` (when the data is next refreshed).
+`chain`, `generated_at` (truncated to the hour), `next_sweep_at` (always `null`
+today; kept for compatibility).
 
 🔴 **`available: false` is not an error and not an empty result.** It means the
 producer could not build a graph at all. The `peers` list that comes with it is
@@ -20,8 +21,8 @@ root list, which crash-loops a node.
 
 Check `available` **before** `stale`: a dark subsystem reports both as false.
 
-`503` is reserved for the build path actually raising. A graph that merely cannot
-be built right now is a `200`.
+Today the API answers `503 producer-unavailable` when it has no list, or only one
+older than 2 hours. The clients still handle `available: false` in a `200`.
 
 ---
 
@@ -37,10 +38,9 @@ about the network. `limit` and `cursor` are clamped rather than rejected.
 ### 🔴 `filter-unavailable`: the rule that makes this API trustworthy
 
 A filter on an attribute the producer **does not collect** answers
-`400 filter-unavailable` — never an empty list. `?asn=AS24940` returning `[]` would
-tell you "there are no peers in that AS", which is false; the truth is "we do not
-know". Today `region`, `asn`, `min_uptime`, `max_latency_ms` and `version` are all
-in this state.
+`400 filter-unavailable` — never an empty list. `?min_uptime=0.9` returning `[]` would
+tell you "no peer has that uptime", which is false; the truth is "we do not
+know". Today `min_uptime`, `max_latency_ms` and `version` are in this state.
 
 Call `facets()` first. A facet with `available: false` is an attribute that is not
 collected; a facet with `available: true` and an empty `values` list is an
@@ -67,27 +67,22 @@ questions and may diverge.
 
 `connectable` ∈ `"yes"` | `"no"` | `"unknown"` *(strings, not booleans)*
 
-`unknown` means **we never observed this**. It is not `no`, not `false`. No client offers an accessor that collapses `unknown` into a boolean
+`yes` and `no` are estimates of whether the peer has room for one more
+connection; they change at most once an hour. `unknown` means **not known**. It is not `no`, not `false`. No client offers an accessor that collapses `unknown` into a boolean
 false; where a boolean convenience exists it is named for the positive
 confirmation only and documented as excluding `unknown`.
 
 ### Mempool and the gossip auction — also never folded
 
-Since the 10-01 API every peer carries two
-objects:
+Every peer carries two objects:
 
-- `mempool` = `{serves, last_checked, verdict, first_frame_ms, source,
-  last_confirmed, last_attempted}` — does the peer serve the mempool stream?
-  `serves: true` means a serve was confirmed within the last 48 hours
-  (`last_confirmed`). A peer last confirmed earlier has `serves: null` and
-  `verdict: served_previously`: it is not counted by `serves_mempool=true`, and it
-  is not `false`. `last_attempted` is when the peer's mempool was last checked,
-  whatever the outcome; `last_checked` is kept for compatibility (it equals
-  `last_confirmed` when there is a confirmation). `source` is `probe` (observed
-  by our network probing) or null; `verdict` is an open machine token (e.g.
-  `serves`); `first_frame_ms` is the time to the first mempool message.
+- `mempool`: read `serves`. `true` means the peer was seen sending mempool
+  transactions in the last 7 days, `false` means it did not, and `null` means
+  not known. It changes at most once an hour. The other fields (`verdict`,
+  `last_confirmed`, `last_attempted`, `last_tx_seen`) are deprecated and always
+  `null`.
   **`serves: null` means unknown — it is not "no".**
-- `auction` = `{status, slot, since, last_bid_at}` — its standing in the on-chain
+- `auction` = `{status, slot, since, last_bid_at, label}` — its standing in the on-chain
   gossip read-priority auction: `holds_slot` (with the lowest `slot` held and
   `since`), `bidding` (bid within the last 6 hours), `bid_before`, or `null` (never seen).
 
@@ -114,19 +109,16 @@ empty list) and every `city` is `null`.
 
 `accepting=true` is exactly `connectable=yes`: an **estimate** of whether the peer
 has room for another inbound peer. It can be wrong in both directions, and
-`unknown` is not `no`.
+`unknown` is not `no`. Try more than one peer.
 
 "Not full" is how operators say it, which is why the filter is named `accepting`
 and why the caveat is attached to one schema rather than scattered.
 
 ### 🪤 `state` — `responsive` is the common case
 
-`state` ∈ `responsive` | `open` | `full` | `syncing` | `listening` |
-`unreachable` | `unknown`. `responsive` = the peer answered our scan; `open` =
-accepting new inbound peers; `full` = not accepting new inbound peers right now;
-`syncing` = catching up; `listening` = accepts inbound connections, other
-details unknown (usually `tier: null`); `unreachable` = not reachable; `unknown` =
-never observed. For the estimated "has a free inbound slot" use `accepting`. It is an **open** enum:
+`state` is `responsive` (seen answering recently) or `unreachable` (listed by
+other peers, not reachable) today. `open`, `full`, `syncing`, `listening` and
+`unknown` stay in the enum for compatibility and are not emitted. It is an **open** enum:
 an unrecognised value renders plain, never an error.
 
 `role` and `labels[]` are open sets too, and `role` is sourced from third-party
@@ -134,7 +126,7 @@ enrichment — "a hint, never truth". Prefer `label` for sentry selection.
 
 ### Always `null`
 
-`version` (not published). `null` is "not provided", never zero, never a value.
+`version` on mainnet (published on testnet only). `null` is "not provided", never zero, never a value.
 
 ### Geography
 
@@ -210,8 +202,8 @@ identical bytes and spends quota.
   ETag cache, on by default, and returns the stored body with `from_cache = true`.
 - The cache always revalidates; it does not honour `max-age` as a hard TTL. It
   exists to make polling free, not to serve you stale bytes.
-- `next_sweep_at` is the data's own clock (when the data is next refreshed). The polling helper sleeps until then
-  plus a small per-instance jitter, and refuses an interval below 60 s.
+- `next_sweep_at` is always `null` today. When it is non-null the polling helper sleeps until then
+  plus a small per-instance jitter; it always refuses an interval below 60 s.
 
 ---
 
@@ -235,18 +227,15 @@ filled in:
 - **Not on testnet:** operator labels and the `mempool` and `auction` signals
   (always the unknown shape). A filter on one of those answers
   `filter-unavailable`, as on mainnet when a facet is dark.
-- **Beta, known gaps:** the testnet graph is small (a few dozen nodes, most of
-  which report few or no children); there is no session data yet;
+- **Beta, known gaps:** the testnet graph is small (a few hundred nodes); there is no session data yet;
   `blocks_behind` is approximate; operator-run nodes may be omitted.
 - **Churn:** testnet is reset and upgraded often. Peers age out rather than
   persist, and a reset can empty the graph for a while (`available: false`).
 
 `network=testnet` while the producer does not serve it is a `400`
 (`network-not-served`), and any other value is a `400` too — never a
-silently-mainnet answer. The 1.1 clients validate their query arguments and do
-not know `network`; the next client release adds it (a `network` option on
-every call and a client-wide default, see each client's README). Until that
-release, call the HTTP API directly for testnet.
+silently-mainnet answer. All four clients take a `network` option on every call
+and as a client-wide default, see each client's README.
 
 ---
 

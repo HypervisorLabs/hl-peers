@@ -31,7 +31,8 @@ SCHEMA = os.path.join(ROOT, "spec", "gossip-config.schema.json")
 
 DOC_NETS = ("192.0.2.", "198.51.100.", "203.0.113.")
 
-# CLIENT_SPEC.md §6.4 — the closed set of warning codes.
+# CLIENT_SPEC.md §6.4 — the warning codes a fixture may expect. `owner_not_preserved`
+# is left out: it needs a real file, and not every client emits it.
 WARNING_CODES = {
     "many_roots_gt_24", "many_roots_gt_64", "chain_absent",
     "try_new_peers_false_multi_root", "truncated",

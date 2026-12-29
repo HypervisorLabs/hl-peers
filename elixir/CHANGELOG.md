@@ -2,7 +2,20 @@
 
 ## Unreleased
 
+## 1.3.0 — 2026-12-29
+
+- The `mempool` fields the API no longer sends are gone: `last_checked`,
+  `first_frame_ms` and `source`. Read `serves` instead. **Breaking if your code
+  names one of them.** `last_tx_seen` is new, but like `verdict`,
+  `last_confirmed` and `last_attempted` it is deprecated and always null.
+- `auction` gains `label`, the status as display text.
+- `update_gossip_config/4` returns `Invalid` on `chain`, and writes
+  nothing, when the peers are for another chain than the config: a Testnet file
+  could end up with Mainnet roots only.
 - Packaging only: publishable from CI by `release.yml` (`RELEASING.md`).
+
+- The lock file for development moves to `mint` and `hpax` versions with their
+  published security fixes. Run `mix deps.update mint hpax` in your own project.
 
 ## 1.2.0 — 2026-11-18
 

@@ -356,9 +356,9 @@ function signals(peers: Json[]): Json[] {
   return peers.map((p) => [
     p.id,
     p.mempool.serves,
-    p.mempool.source,
     p.auction.status,
     p.auction.slot,
+    p.auction.label,
   ]);
 }
 

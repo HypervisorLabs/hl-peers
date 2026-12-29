@@ -228,27 +228,18 @@ class PeerMempool:
 
     🔴 ``serves is None`` means *unknown*. It is **not** ``False``: unknown is
     not "does not serve", and the library never folds one into the other.
-    ``source`` is ``"probe"`` (observed by our network probing) or ``None``;
-    an open set, decoded as-is. ``verdict`` is an open
-    machine token (e.g. ``"serves"``, or ``"served_previously"``: a serve was
-    confirmed, but not within the last 48 hours): render an unknown one as
-    plain text. ``serves is True`` means a serve confirmed within the last 48
-    hours. ``last_confirmed`` is when a serve was last confirmed;
-    ``last_attempted`` when the peer's mempool was last checked (any outcome);
-    ``last_checked`` is kept for compatibility and equals ``last_confirmed``
-    when there is a confirmation.
-    ``first_frame_ms`` is the time to the first mempool message.
-    Timestamps are ISO-8601 strings, like every other timestamp on
-    :class:`Peer`.
+    ``serves is True`` means the peer was seen sending mempool transactions in
+    the last 7 days. It changes at most once an hour.
+
+    The other fields are deprecated. The API always sends them as ``null``;
+    they stay only so that older code keeps working.
     """
 
     serves: Optional[bool] = None
-    last_checked: Optional[str] = None
-    verdict: Optional[str] = None  # open set, e.g. "serves"
-    first_frame_ms: Optional[int] = None
-    source: Optional[str] = None  # open: "probe"
-    last_confirmed: Optional[str] = None
-    last_attempted: Optional[str] = None
+    verdict: Optional[str] = None  # deprecated, always None
+    last_confirmed: Optional[str] = None  # deprecated, always None
+    last_attempted: Optional[str] = None  # deprecated, always None
+    last_tx_seen: Optional[str] = None  # deprecated, always None
 
     @classmethod
     def from_json(cls, body: Any) -> PeerMempool:
@@ -257,12 +248,10 @@ class PeerMempool:
         data = _sub_object(body)
         return cls(
             serves=data.get("serves"),
-            last_checked=data.get("last_checked"),
             verdict=data.get("verdict"),
-            first_frame_ms=data.get("first_frame_ms"),
-            source=data.get("source"),
             last_confirmed=data.get("last_confirmed"),
             last_attempted=data.get("last_attempted"),
+            last_tx_seen=data.get("last_tx_seen"),
         )
 
     @property
@@ -285,6 +274,7 @@ class PeerAuction:
     slot: Optional[int] = None
     since: Optional[str] = None
     last_bid_at: Optional[str] = None
+    label: Optional[str] = None  # the status as display text
 
     @classmethod
     def from_json(cls, body: Any) -> PeerAuction:
@@ -296,6 +286,7 @@ class PeerAuction:
             slot=data.get("slot"),
             since=data.get("since"),
             last_bid_at=data.get("last_bid_at"),
+            label=data.get("label"),
         )
 
 
@@ -635,8 +626,7 @@ class NetworkMapEdge:
 
 @dataclass(frozen=True)
 class OperatorNodes:
-    """``count is None`` when the producer publishes its own nodes as ordinary
-    rows."""
+    """Reserved: ``count`` is always ``None`` today."""
 
     count: Optional[int] = None
 
@@ -720,7 +710,7 @@ class NetworkMapSummary:
     connectable: Dict[str, int] = field(default_factory=dict)
     serves_mempool: Dict[str, int] = field(default_factory=dict)
     auction: Dict[str, int] = field(default_factory=dict)
-    #: Served on the summary although upstream's schema omits it (CLIENT_SPEC §10 D-S).
+    #: The same keys as on the graph (CLIENT_SPEC §10 D-S).
     cities: Optional[List[CityCluster]] = None
     attribution: Optional[str] = None
     rate_limit: RateLimit = field(default_factory=RateLimit)

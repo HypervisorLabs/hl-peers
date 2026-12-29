@@ -125,20 +125,13 @@ def test_owner_query_1_whole_mempool_servers_in_de() -> None:
     assert isinstance(page, PeerPage)
     assert transport.requests[-1][1].endswith("/peers?cc=DE&serves_mempool=true")
     (peer,) = page.peers
-    assert peer.mempool == PeerMempool(
-        serves=True,
-        last_checked="2026-09-21T02:30:00Z",
-        verdict="serves",
-        first_frame_ms=412,
-        source="probe",
-        last_confirmed="2026-09-21T02:30:00Z",
-        last_attempted="2026-09-21T02:30:00Z",
-    )
+    assert peer.mempool == PeerMempool(serves=True)
     assert peer.auction == PeerAuction(
         status="holds_slot",
         slot=3,
         since="2026-09-20T11:00:00Z",
-        last_bid_at="2026-09-20T10:59:12Z",
+        last_bid_at="2026-09-20T11:00:00Z",
+        label="Holds slot 3 (since 2026-09-20 11:00 UTC)",
     )
 
 
@@ -643,18 +636,7 @@ def test_async_client_parity(tmp_path: Path) -> None:
     assert sleeps == []
 
 
-def test_served_previously_decodes_with_both_timestamps() -> None:
-    m = PeerMempool.from_json(
-        {
-            "serves": None,
-            "last_checked": "2026-08-16T04:00:00Z",
-            "verdict": "served_previously",
-            "first_frame_ms": None,
-            "source": "probe",
-            "last_confirmed": "2026-08-16T04:00:00Z",
-            "last_attempted": "2026-10-23T09:00:00Z",
-        }
-    )
-    assert m.serves is None and m.verdict == "served_previously"
-    assert m.last_confirmed == "2026-08-16T04:00:00Z"
-    assert m.last_attempted == "2026-10-23T09:00:00Z"
+def test_mempool_decodes_and_ignores_keys_it_does_not_know() -> None:
+    m = PeerMempool.from_json({"serves": False, "verdict": None, "a_new_key": 1})
+    assert m == PeerMempool(serves=False)
+    assert PeerMempool.from_json({"serves": None}).serves is None

@@ -90,7 +90,7 @@ export function normalizeBasePath(path: string): string {
 }
 
 /** The library version, as sent in `User-Agent`. */
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 /**
  * The parameters `facets()` refuses (CLIENT_SPEC §4.4): the endpoint does not
@@ -315,6 +315,22 @@ function problemSuffix(type: string | undefined): string | null {
 }
 
 /**
+ * Drop stray whitespace around the key (a file read without trim) and refuse
+ * anything a header cannot carry: `fetch` would quote the whole key in its error.
+ */
+function cleanKey(key: string | null): string | null {
+  const k = key === null ? '' : key.trim();
+  if (k === '') return null;
+  if (!/^[\x20-\x7e]+$/.test(k)) {
+    throw new InvalidError(
+      'api_key',
+      'it contains a control or non-ASCII character (value not shown)',
+    );
+  }
+  return k;
+}
+
+/**
  * The Peer API client.
  *
  * Every successful result carries the decoded body, the envelope,
@@ -351,14 +367,15 @@ export class PeerApiClient {
     this.basePath = normalizeBasePath(options.basePath ?? DEFAULT_BASE_PATH);
     // An explicit `apiKey: null` means "call anonymously", and beats the
     // environment; only an absent option falls through to HL_PEER_API_KEY.
-    this.apiKey =
+    this.apiKey = cleanKey(
       options.apiKey !== undefined
         ? options.apiKey
         : Object.prototype.hasOwnProperty.call(options, 'apiKey')
           ? null
           : env['HL_PEER_API_KEY'] === undefined || env['HL_PEER_API_KEY'] === ''
             ? null
-            : env['HL_PEER_API_KEY'];
+            : env['HL_PEER_API_KEY'],
+    );
     this.timeoutMs = options.timeoutMs ?? 10_000;
     // 🔴 Off by default (CLIENT_SPEC §5.2, §10 D-Q).
     this.maxRetries = options.maxRetries ?? 0;

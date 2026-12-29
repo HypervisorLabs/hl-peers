@@ -3,6 +3,8 @@ transport. No socket is opened by this module."""
 
 from __future__ import annotations
 
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, List
 
 import pytest
@@ -80,7 +82,7 @@ def test_three_state_fields_are_never_folded(client: PeerApiClient) -> None:
     page = client.list_peers()
     assert isinstance(page, PeerPage)
     sg = next(p for p in page.peers if p.id == "198.51.100.7")
-    assert sg.mempool.serves is True and sg.mempool.source == "probe"
+    assert sg.mempool.serves is True
     assert sg.connectable == "yes"
     jp = next(p for p in page.peers if p.id == "198.51.100.20")
     assert jp.connectable == "no"  # a string, never a bool
@@ -525,7 +527,7 @@ def test_env_resolution_order(transport: FixtureTransport) -> None:
 def test_user_agent_and_suffix(transport: FixtureTransport, recorder: Recorder) -> None:
     client = make_client(transport, recorder, user_agent_suffix="fleetctl/2.1")
     client.list_peers()
-    assert transport.requests[-1][2]["User-Agent"].startswith("hl-peers-python/1.2.0")
+    assert transport.requests[-1][2]["User-Agent"].startswith("hl-peers-python/1.3.0")
     assert transport.requests[-1][2]["User-Agent"].endswith(" fleetctl/2.1")
 
 
@@ -600,3 +602,34 @@ def test_an_http_date_retry_after_in_the_past_means_retry_now(recorder: Recorder
         client.list_peers()
     assert excinfo.value.retry_after == 0  # 0 is "retry immediately", not "absent"
     assert recorder.sleeps == [0.0]
+
+
+def test_a_body_cut_short_is_a_transport_error_and_retried() -> None:
+    requests: List[str] = []
+
+    class Cut(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b"{")
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = PeerApiClient(
+            base_url="http://127.0.0.1:%d" % server.server_port,
+            max_retries=1,
+            sleep=lambda _: None,
+            env={},
+        )
+        with pytest.raises(TransportError):
+            client.list_peers()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(requests) == 2

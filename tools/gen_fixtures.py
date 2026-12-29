@@ -64,13 +64,13 @@ def render(cfg: dict) -> str:
 # --------------------------------------------------------------------------
 GEN_AT = "2026-09-21T02:35:00Z"
 NEXT_SWEEP = "2026-09-21T02:40:00Z"
-LAST_SEEN = "2026-09-21T02:34:58Z"
+LAST_SEEN = "2026-09-21T02:30:00Z"
 
 
-UNKNOWN_MEMPOOL = {"serves": None, "last_checked": None, "verdict": None,
-                   "first_frame_ms": None, "source": None,
-                   "last_confirmed": None, "last_attempted": None}
-UNKNOWN_AUCTION = {"status": None, "slot": None, "since": None, "last_bid_at": None}
+UNKNOWN_MEMPOOL = {"serves": None, "verdict": None, "last_confirmed": None,
+                   "last_attempted": None, "last_tx_seen": None}
+UNKNOWN_AUCTION = {"status": None, "slot": None, "since": None, "last_bid_at": None,
+                   "label": None}
 # The live attribution strings (upstream Envelope.attribution, 2026-10-12): IPinfo
 # Lite for country/ASN; DB-IP's credit appended only where city positions are served.
 ATTRIBUTION = "IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0"
@@ -79,18 +79,14 @@ ATTRIBUTION_WITH_CITIES = (ATTRIBUTION +
 SIGNUP_URL = "https://hypervisor.gg/docs/peer-api/authentication"
 
 
-def mempool(serves, verdict=None, first_frame_ms=None, source="probe",
-            last_checked="2026-09-21T02:30:00Z"):
-    # last_confirmed: when a serve was last confirmed (serves:true means within
-    # 48 h); last_attempted: the latest check of any outcome.
-    return {"serves": serves, "last_checked": last_checked, "verdict": verdict,
-            "first_frame_ms": first_frame_ms, "source": source,
-            "last_confirmed": last_checked if serves is True else None,
-            "last_attempted": last_checked}
+def mempool(serves):
+    # Only `serves` carries data; the API sends the other fields as null.
+    return {**UNKNOWN_MEMPOOL, "serves": serves}
 
 
-def auction(status, slot=None, since=None, last_bid_at=None):
-    return {"status": status, "slot": slot, "since": since, "last_bid_at": last_bid_at}
+def auction(status, slot=None, since=None, last_bid_at=None, label=None):
+    return {"status": status, "slot": slot, "since": since, "last_bid_at": last_bid_at,
+            "label": label}
 
 
 def peer(ip, tier=1, cc="DE", role=None, name=None, operator=None,
@@ -203,16 +199,19 @@ def http_fixtures():
     de1 = peer("192.0.2.10", tier=1, cc="DE", role="sentry", name="Example Operator",
                operator="Example Operator", labels=["sentry"],
                cc_confidence="high", cc_source="db",
-               mempool_=mempool(True, verdict="serves", first_frame_ms=412),
+               mempool_=mempool(True),
                auction_=auction("holds_slot", slot=3, since="2026-09-20T11:00:00Z",
-                                last_bid_at="2026-09-20T10:59:12Z"))
+                                last_bid_at="2026-09-20T11:00:00Z",
+                                label="Holds slot 3 (since 2026-09-20 11:00 UTC)"))
     de2 = peer("192.0.2.11", tier=2, cc="DE", in_deg=1, out_deg=2, behind=1,
-               mempool_=mempool(False, verdict="connected_no_mempool", source="probe"),
-               auction_=auction("bid_before", last_bid_at="2026-09-12T08:00:00Z"))
+               mempool_=mempool(False),
+               auction_=auction("bid_before", last_bid_at="2026-09-12T08:00:00Z",
+                                label="Named in a bid before"))
     sg = peer("198.51.100.7", tier=1, cc="SG", in_deg=2, out_deg=1, asn="AS64501",
               org="Example Cloud", cc_confidence="high", cc_source="cloud-range",
-              mempool_=mempool(True, verdict="serves", first_frame_ms=95, source="probe"),
-              auction_=auction("bidding", last_bid_at="2026-09-21T01:10:00Z"))
+              mempool_=mempool(True),
+              auction_=auction("bidding", last_bid_at="2026-09-21T01:00:00Z",
+                                label="Named in a bid (last 6 h)"))
     jp = peer("198.51.100.20", tier=1, cc="JP", connectable="no", in_deg=4, out_deg=6,
               uptime=None)
     sentry = peer("192.0.2.200", tier=0, cc="US", role="sentry", name="Foundation #13",
@@ -342,16 +341,15 @@ def http_fixtures():
                 "/network-map/graph — nodes (same fields as a /peers row), edges "
                 "{from,to,span}, tier histogram, and (where the producer serves city "
                 "positions) `cities` + `attribution`; a node's `city` is its cluster "
-                "id. operator_nodes.count null = the producer publishes its own nodes "
-                "as ordinary rows.",
+                "id. operator_nodes.count is reserved and null.",
                 "/network-map/graph", {"max_tier": "2"},
                 dict(nm_env, truncated=False, nodes=nm_nodes, edges=nm_edges,
                      cities=nm_cities, attribution=ATTRIBUTION_WITH_CITIES)))
     f.append(ok("network_map_summary",
                 "/network-map/summary — the envelope plus zero-filled connectable, "
                 "serves_mempool and auction counts, without nodes/edges/truncated. "
-                "The live server also sends `cities` + `attribution` here, which the "
-                "upstream schema does not list (CLIENT_SPEC §10 D-S).",
+                "`cities` + `attribution` are the same "
+                "keys as on the graph (CLIENT_SPEC §10 D-S).",
                 "/network-map/summary", {},
                 dict(nm_env, connectable={"yes": 3, "no": 1, "unknown": 0},
                      serves_mempool={"true": 2, "false": 1, "null": 1},

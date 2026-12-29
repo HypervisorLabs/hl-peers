@@ -12,10 +12,10 @@ separate jobs and keeps them separate:
 fuller guide: the shape of the API, the decisions behind it, and the places
 where the shared spec and fixtures needed a reading.
 
-Version **1.2.0**. The default host is `https://api.hypervisor.gg`, with plain
+Version **1.3.0**. The default host is `https://api.hypervisor.gg`, with plain
 paths at the host root. Install it from git (`{:hl_peers, github:
-"HypervisorLabs/hl-peers", sparse: "elixir"}`) or as a path dependency; a Hex
-package will follow.
+"HypervisorLabs/hl-peers", tag: "v1.3.0", sparse: "elixir"}`) or as a path
+dependency; it is not on Hex yet.
 
 ---
 
@@ -25,7 +25,7 @@ package will follow.
 
 `HlPeers.Client.new/1` — `:base_url` (`https://api.hypervisor.gg`),
 `:base_path` (`""`), `:api_key`, `:timeout`, `:user_agent`
-(`hl-peers-elixir/1.2.0`), `:user_agent_suffix`, `:max_retries` (**0**),
+(`hl-peers-elixir/1.3.0`), `:user_agent_suffix`, `:max_retries` (**0**),
 `:max_retry_after`, `:min_poll_interval`, `:cache`, `:adapter`,
 `:adapter_opts`, `:network` (`nil`; the default `network` for every call that
 sets none, **Testnet beta**), and the test seams `:sleep_fun` / `:rand_fun` /
@@ -127,8 +127,8 @@ folded — the only boolean offered is `Peer.connectable?/1`, named for the
 positive confirmation only. The geo fields `cc_confidence`,
 `cc_source`, `asn`, `org` are open strings; `uptime` is a nullable fraction and
 `feeders` a list of IPv4 strings. `mempool` is always a
-`%Peer.Mempool{serves, last_checked, verdict, first_frame_ms, source}` and
-`auction` a `%Peer.Auction{status, slot, since, last_bid_at}`: an all-`nil`
+`%Peer.Mempool{}` (read `serves`; its other fields are always `nil`) and
+`auction` a `%Peer.Auction{status, slot, since, last_bid_at, label}`: an all-`nil`
 struct means unknown, `serves: nil` is never `false`, and a peer from an older
 server that omits the key decodes to the all-`nil` struct.
 `test/v1_additions_test.exs` asserts that `Peer`, `Peer.Mempool`,

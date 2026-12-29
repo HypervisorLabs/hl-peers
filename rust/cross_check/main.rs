@@ -985,7 +985,7 @@ fn cities(c: &Option<Vec<hl_peers::CityCluster>>) -> Value {
     }
 }
 
-/// `[[id, mempool.serves, mempool.source, auction.status, auction.slot], …]`.
+/// `[[id, mempool.serves, auction.status, auction.slot, auction.label], …]`.
 fn signals(peers: &[Peer]) -> Value {
     Value::Array(
         peers
@@ -994,9 +994,9 @@ fn signals(peers: &[Peer]) -> Value {
                 json!([
                     p.id,
                     p.mempool.serves,
-                    p.mempool.source,
                     p.auction.status.as_ref().map(|s| s.as_str()),
                     p.auction.slot,
+                    p.auction.label,
                 ])
             })
             .collect(),

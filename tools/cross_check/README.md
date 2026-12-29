@@ -90,8 +90,8 @@ on a bad request; it answers `{"harness_error": "…"}` and reads the next line.
   next_sweep_at, attribution}`.
 - every successful `http` answer adds `"api_version"` (the `API-Version` header, or null) — **except `iter_peers`**, whose answer stays `{ok, peer_ids, truncated}` (a lazy stream has no single response). On a cache-served 304 it is the 304's own header (the mock keeps `API-Version` on synthesised 304s).
 - `/network-map/*` string filters (`cc`, `operator`, `label`) are sent **exactly as given** — no upper-casing (§4.8 types them as plain strings).
-- `list_peers` / `get_peer` add `"signals": [[id, mempool.serves, mempool.source,
-  auction.status, auction.slot], …]` in peer order (nulls as JSON null).
+- `list_peers` / `get_peer` add `"signals": [[id, mempool.serves, auction.status,
+  auction.slot, auction.label], …]` in peer order (nulls as JSON null).
 - `network_map_graph` → `{ok, status, peer_ids (node ids in order), edges:
   [[from, to, span], …], tiers: [[tier, count], …], node_count, edge_count,
   unreached, truncated, operator_nodes_count, envelope: {version, available, stale,

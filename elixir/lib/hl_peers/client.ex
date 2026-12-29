@@ -38,7 +38,7 @@ defmodule HlPeers.Client do
 
   The API key is sent as `Authorization: Bearer …` and is never logged, never
   put in a query string and never included in an error message; a diagnostic
-  that must mention it redacts it to `hlp_live_…`.
+  that must mention it redacts it to `hlp_…`.
 
   ## `API-Version`
 
@@ -139,7 +139,7 @@ defmodule HlPeers.Client do
     base_url =
       opts[:base_url] || System.get_env("HL_PEER_API_BASE_URL") || @default_base_url
 
-    api_key = opts[:api_key] || System.get_env("HL_PEER_API_KEY")
+    api_key = clean_key(opts[:api_key] || System.get_env("HL_PEER_API_KEY"))
     cache? = Keyword.get(opts, :cache, true) != false
     capacity = if is_integer(opts[:cache]), do: opts[:cache], else: 64
 
@@ -198,6 +198,28 @@ defmodule HlPeers.Client do
 
     with {:ok, response} <- attempt(client, request, 0) do
       finish(client, response, key, cached, caller_inm)
+    end
+  end
+
+  # Drops stray whitespace around the key (a file read without trim) and refuses
+  # what a header cannot carry: the HTTP stack would quote the key in its error.
+  defp clean_key(nil), do: nil
+
+  defp clean_key(key) do
+    key = String.trim(key)
+
+    cond do
+      key == "" ->
+        nil
+
+      key =~ ~r/\A[\x20-\x7e]+\z/ ->
+        key
+
+      true ->
+        raise HlPeers.Error.new(:invalid,
+                parameter: "api_key",
+                reason: "it contains a control or non-ASCII character (value not shown)"
+              )
     end
   end
 

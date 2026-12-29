@@ -9,6 +9,7 @@ import { test } from 'node:test';
 
 import {
   BadRequestError,
+  InvalidError,
   NotFoundError,
   PeerApiClient,
   RateLimitedError,
@@ -17,6 +18,24 @@ import {
   UnauthorizedError,
   type FetchLike,
 } from '../src/index.ts';
+
+test('a badly formed key is refused without being quoted; stray whitespace is dropped', async () => {
+  for (const apiKey of ['FAKEKEY\r\ntail', 'FAKE\u0000KEY', '\u201cFAKEKEY\u201d']) {
+    assert.throws(
+      () => new PeerApiClient({ apiKey, env: {} }),
+      (e: unknown) =>
+        e instanceof InvalidError && e.parameter === 'api_key' && !e.message.includes('FAKE'),
+    );
+  }
+  const seen: (string | null)[] = [];
+  const fetch: FetchLike = (_url, init) => {
+    seen.push(new Headers(init?.headers).get('authorization'));
+    return Promise.resolve(new Response('{"peers":[]}', { status: 200 }));
+  };
+  await new PeerApiClient({ apiKey: ' FAKEKEY\r\n', env: {}, fetch }).listPeers();
+  await new PeerApiClient({ env: { HL_PEER_API_KEY: '\n' }, fetch }).listPeers();
+  assert.deepEqual(seen, ['Bearer FAKEKEY', null]);
+});
 
 interface Recorder {
   attempts: number;
@@ -227,7 +246,7 @@ test('no warning is logged; suppressPlaceholderWarning is an accepted no-op', as
   assert.equal(client.baseUrl, 'https://api.hypervisor.gg');
 });
 
-test('the User-Agent is hl-peers-ts/1.2.0', async () => {
+test('the User-Agent is hl-peers-ts/1.3.0', async () => {
   let ua: string | null = null;
   const client = new PeerApiClient({
     env: {},
@@ -238,7 +257,7 @@ test('the User-Agent is hl-peers-ts/1.2.0', async () => {
     }) as FetchLike,
   });
   await client.listPeers();
-  assert.equal(ua, 'hl-peers-ts/1.2.0 my-app/2');
+  assert.equal(ua, 'hl-peers-ts/1.3.0 my-app/2');
 });
 
 test('base_url and api_key resolve argument -> env -> default', () => {

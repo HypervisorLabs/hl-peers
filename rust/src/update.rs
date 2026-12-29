@@ -16,6 +16,9 @@ pub struct UpdateOpts {
     pub merge: MergeOpts,
     /// How the file is written.
     pub save: SaveOpts,
+    /// `n_gossip_peers` to write. `None` leaves the existing value untouched;
+    /// a value outside `[8, 100]` is `Invalid` and nothing is written.
+    pub n_gossip_peers: Option<i64>,
     /// Render only: collect, merge and validate, but write nothing.
     pub no_write: bool,
     /// Candidates fetched per root slot, so that `exclude`/`keep_existing`
@@ -28,6 +31,7 @@ impl Default for UpdateOpts {
         UpdateOpts {
             merge: MergeOpts::default(),
             save: SaveOpts::default(),
+            n_gossip_peers: None,
             no_write: false,
             overfetch: 4,
         }
@@ -43,6 +47,11 @@ impl UpdateOpts {
     /// Set [`UpdateOpts::save`].
     pub fn with_save(mut self, save: SaveOpts) -> Self {
         self.save = save;
+        self
+    }
+    /// Set [`UpdateOpts::n_gossip_peers`].
+    pub fn with_n_gossip_peers(mut self, n: i64) -> Self {
+        self.n_gossip_peers = Some(n);
         self
     }
     /// Set [`UpdateOpts::no_write`].
@@ -94,6 +103,10 @@ pub struct UpdateResult {
 /// response envelope's `chain`, else this raises `Invalid { parameter: "chain" }`.
 /// It is **never** defaulted to `Mainnet`: a chain that disagrees with the
 /// node's `--chain` stops the node from starting, and guessing is how that happens.
+///
+/// 🔴 If the config (an existing file, or `opts.merge.chain` for a new one) is
+/// for one chain and the response or `opts.merge.chain` names another, this
+/// raises `Invalid { parameter: "chain" }` and writes nothing.
 pub async fn update_gossip_config(
     client: &Client,
     query: &PeerQuery,
@@ -154,8 +167,32 @@ pub fn update_gossip_config_from_peers(
         }
     };
 
+    // (3a) 🔴 roots of one chain never go into a config of the other.
+    let asked = opts.merge.chain.as_deref();
+    let answered = envelope.as_ref().map(|e| e.chain.as_str());
+    if let Some(target) = config.chain().or(asked) {
+        for (source, stated) in [
+            ("the chain option is", asked),
+            ("the peers in the response are for", answered),
+        ] {
+            if let Some(stated) = stated.filter(|s| !s.is_empty() && *s != target) {
+                return Err(Error::invalid(
+                    "chain",
+                    format!("the config is for {target} but {source} {stated}; refusing to put roots of one chain into a config of the other"),
+                ));
+            }
+        }
+    }
+
     // (4)(5) merge, then validate and collect warnings.
     let mut warnings = config.merge_peers(peers.iter(), &merge)?;
+    // `merge_peers` leaves this key alone by design (§6.5), so apply it here.
+    if let Some(value) = merge.try_new_peers {
+        config.set_try_new_peers(value);
+    }
+    if let Some(value) = opts.n_gossip_peers {
+        config.set_n_gossip_peers(value)?;
+    }
     warnings.extend(config.validate()?);
 
     let json = config.to_json();

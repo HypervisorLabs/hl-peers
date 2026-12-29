@@ -6,7 +6,7 @@ The latest 1.x release is the supported version.
 
 ## Reporting
 
-Report suspected vulnerabilities privately to **hypervisorlabs@gmail.com**. Do not
+Report suspected vulnerabilities privately to **hypervisor.hl@gmail.com**. Do not
 open a public issue for a vulnerability.
 
 Please include what you did, what happened, and what you expected. We will

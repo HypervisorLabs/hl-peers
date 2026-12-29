@@ -5,7 +5,7 @@
 people wiring it into node infrastructure.
 
 Everything below is verified against `fixtures/` and `tools/mock_server.py`.
-**Version 1.2.0**, for the live API at `https://api.hypervisor.gg`
+**Version 1.3.0**, for the live API at `https://api.hypervisor.gg`
 (plain paths at the host root).
 
 ---
@@ -101,13 +101,10 @@ On `Peer`:
   explorer's "hops to validator" is a different quantity.
 - `connectable` is three-state and never folded: `Connectable::Unknown` is not
   `Connectable::No`.
-- `mempool: PeerMempool { serves, last_checked, verdict, first_frame_ms,
-  source }` and `auction: PeerAuction { status, slot, since, last_bid_at }` are
-  typed. An all-`None` object means **unknown**; `mempool.serves == None`
+- `mempool: PeerMempool` (read `serves`; its other fields are always `None`) and
+  `auction: PeerAuction { status, slot, since, last_bid_at, label }` are typed. An all-`None` object means **unknown**; `mempool.serves == None`
   is *unknown*, not `false`. A missing or `null` object decodes to the
   all-`None` value, never an error, and unknown keys inside them are ignored.
-- `mempool.verdict` is an open machine token (e.g. `serves`); decode it as a
-  string, never validate it, and render an unknown token as plain text.
 - `PeerState::Listening`: the peer accepts inbound connections; other details
   (tier, height) are unknown.
 - `city: Option<String>` is the peer's city-cluster id when the
@@ -175,8 +172,8 @@ is returned as-is. Options are `max_tier`, `show_unreached`, `hide_unreachable`,
 query. The graph carries `cities: Option<Vec<CityCluster>>` and `attribution`
 when the producer serves city positions (`None` = absent, not empty); the summary
 adds `serves_mempool` / `auction` count maps and the same `cities` /
-`attribution` (CLIENT_SPEC §10 D-S). The producer's own nodes are ordinary rows
-(`operator_nodes.count == None`, §10 D-T); the client filters nothing itself.
+`attribution` (CLIENT_SPEC §10 D-S). `operator_nodes.count` is reserved
+and always `None` (§10 D-T); the client filters nothing itself.
 
 ### `list_peers_as_gossip_config`
 
@@ -440,7 +437,7 @@ cargo doc --no-deps --all-features
 `tests/gossip_conformance.rs` is **one** interpreter over all 76 cases in
 `fixtures/gossip/cases`, not one test per case; after the last operation it
 calls `validate()` and compares the warning set, and it refuses a non-error case
-that omits `expect.warnings`. `tests/http_behaviour.rs` replays all 38 fixtures
+that omits `expect.warnings`. `tests/http_behaviour.rs` replays all 44 fixtures
 in `fixtures/http` through the `Transport` seam, drives each `429`'s
 `expect.retry_after_seconds` with the fixture's own `clock.now` injected, checks
 the §4.7 golden, and asserts the types cover exactly the field sets in

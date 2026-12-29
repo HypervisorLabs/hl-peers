@@ -190,8 +190,7 @@ defmodule HlPeers.NetworkMap.Graph do
   `nodes` are decoded with the same decoder as a `/peers` row
   (`HlPeers.Peer`), `edges` are `HlPeers.NetworkMap.Edge`, and `tiers` is
   the histogram as `%{tier: integer, count: integer}` maps.
-  `operator_nodes_count` is `nil` when the producer publishes its own nodes as
-  ordinary rows.
+  `operator_nodes_count` is reserved and always `nil` today.
 
   `cities` (`HlPeers.NetworkMap.CityCluster`) and `attribution` are `nil`
   when the producer serves no city positions — `nil` is not `[]`. With cities,

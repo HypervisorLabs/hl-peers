@@ -52,7 +52,7 @@ One file per case. The shape:
   never send it; fixture-driven tests do, to select an otherwise-unreachable
   response for the same query.
 
-**Coverage.** 38 fixtures: all five endpoints (`/peers`, `/peers/{ip}`,
+**Coverage.** 44 fixtures: all five endpoints (`/peers`, `/peers/{ip}`,
 `/peers/facets`, `/network-map/graph`, `/network-map/summary`), plain paths at
 the host root; each of the four example queries, including query 1 whole
 (`serves_mempool=true` AND `cc=DE`); `serves_mempool=null`; `auction=holds_slot,bidding`;

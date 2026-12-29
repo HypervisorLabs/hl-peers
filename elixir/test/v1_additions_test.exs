@@ -40,7 +40,7 @@ defmodule HlPeers.V1AdditionsTest do
 
   defp signals(peers) do
     Enum.map(peers, fn p ->
-      [p.id, p.mempool.serves, p.mempool.source, p.auction.status, p.auction.slot]
+      [p.id, p.mempool.serves, p.auction.status, p.auction.slot]
     end)
   end
 
@@ -49,20 +49,22 @@ defmodule HlPeers.V1AdditionsTest do
       {:ok, page} = HlPeers.list_peers(ctx.client, Query.mempool_servers() |> Query.cc(["DE"]))
 
       assert url(ctx.recorder) == "http://fixtures.invalid/peers?cc=DE&serves_mempool=true"
-      assert signals(page.peers) == [["192.0.2.10", true, "probe", "holds_slot", 3]]
+      assert signals(page.peers) == [["192.0.2.10", true, "holds_slot", 3]]
 
       [peer] = page.peers
 
       assert %Mempool{
                serves: true,
-               verdict: "serves",
-               first_frame_ms: 412,
-               last_checked: ~U[2026-09-21 02:30:00Z]
+               verdict: nil,
+               last_confirmed: nil,
+               last_attempted: nil,
+               last_tx_seen: nil
              } = peer.mempool
 
       assert %Auction{
                since: ~U[2026-09-20 11:00:00Z],
-               last_bid_at: ~U[2026-09-20 10:59:12Z]
+               last_bid_at: ~U[2026-09-20 11:00:00Z],
+               label: "Holds slot 3 (since 2026-09-20 11:00 UTC)"
              } = peer.auction
 
       assert Peer.serves_mempool?(peer)
@@ -96,8 +98,8 @@ defmodule HlPeers.V1AdditionsTest do
                "http://fixtures.invalid/peers?auction=holds_slot%2Cbidding"
 
       assert signals(page.peers) == [
-               ["192.0.2.10", true, "probe", "holds_slot", 3],
-               ["198.51.100.7", true, "probe", "bidding", nil]
+               ["192.0.2.10", true, "holds_slot", 3],
+               ["198.51.100.7", true, "bidding", nil]
              ]
     end
 
@@ -168,7 +170,7 @@ defmodule HlPeers.V1AdditionsTest do
       assert Enum.all?(graph.edges, &match?(%NetworkMap.Edge{}, &1))
       assert graph.api_version == "1"
       assert graph.rate_limit.limit == 20
-      assert graph.etag == "\"sha256-71af65eeb24fd31d\""
+      assert graph.etag == "\"sha256-4605f9e9fb08bbb2\""
       refute graph.from_cache
     end
 
@@ -447,22 +449,9 @@ defmodule HlPeers.V1AdditionsTest do
   defp sample_value(_field), do: ["x"]
 
   describe "MEMPOOL freshness fields and split_client_blocks" do
-    test "served_previously decodes with both timestamps" do
-      m =
-        Mempool.from_map(%{
-          "serves" => nil,
-          "last_checked" => "2026-08-16T04:00:00Z",
-          "verdict" => "served_previously",
-          "first_frame_ms" => nil,
-          "source" => "probe",
-          "last_confirmed" => "2026-08-16T04:00:00Z",
-          "last_attempted" => "2026-10-23T09:00:00Z"
-        })
-
-      assert m.serves == nil
-      assert m.verdict == "served_previously"
-      assert m.last_confirmed == ~U[2026-08-16 04:00:00Z]
-      assert m.last_attempted == ~U[2026-10-23 09:00:00Z]
+    test "mempool decodes and ignores keys it does not know" do
+      assert %Mempool{serves: false, verdict: nil} =
+               Mempool.from_map(%{"serves" => false, "verdict" => nil, "a_new_key" => 1})
     end
 
     test "split_client_blocks is sent" do

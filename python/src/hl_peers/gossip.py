@@ -19,6 +19,7 @@ The node's file is ``$HOME/override_gossip_config.json``.
 from __future__ import annotations
 
 import difflib
+import itertools
 import json
 import os
 import random
@@ -33,6 +34,7 @@ from typing import (
     Mapping,
     Optional,
     Sequence,
+    Tuple,
     Union,
 )
 
@@ -131,6 +133,7 @@ WARNING_CODES = (
     "try_new_peers_false_multi_root",
     "truncated",
     "exclude_overrides_keep_existing",
+    "owner_not_preserved",
 )
 
 _MANY_ROOTS_MESSAGE = (
@@ -765,7 +768,8 @@ class GossipConfig:
         The temp file is created in the **same directory** as the target
         (a rename across filesystems is not atomic), fsynced, then renamed over
         it; the directory is fsynced afterwards. An existing file's mode is
-        preserved and never widened; a new file is ``0600`` unless
+        preserved and never widened, and so are its owner and group where the
+        system allows it (else ``owner_not_preserved`` is warned); a new file is ``0600`` unless
         ``file_mode`` says otherwise.
 
         🪤 The permission option is ``file_mode``, never ``mode`` — ``mode`` is
@@ -800,9 +804,10 @@ class GossipConfig:
         directory = os.path.dirname(os.path.abspath(target)) or "."
         if backup and existing is not None:
             stamp = (now or _utcnow)().strftime("%Y%m%dT%H%M%SZ")
-            backup_path = "%s.%s.bak" % (target, stamp)
-            with open(backup_path, "w", encoding="utf-8") as handle:
+            backup_path, fd = _create_backup(target, stamp)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(existing)
+                _keep_owner(target, handle.fileno())
             os.chmod(backup_path, _mode_of(target, file_mode))
 
         target_mode = _mode_of(target, file_mode)
@@ -814,7 +819,15 @@ class GossipConfig:
                 handle.write(rendered)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.chmod(tmp_path, target_mode)
+                if existing is not None and not _keep_owner(target, handle.fileno()):
+                    warnings.append(
+                        ConfigWarning(
+                            "owner_not_preserved",
+                            "could not keep the owner and group of %s; check that the node's "
+                            "user can still read it" % target,
+                        )
+                    )
+            os.chmod(tmp_path, target_mode)  # after chown, which can clear bits
             os.replace(tmp_path, target)
         except BaseException:
             if os.path.exists(tmp_path):
@@ -883,6 +896,35 @@ def _unified_diff(before: str, after: str, path: str) -> str:
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _create_backup(target: str, stamp: str) -> Tuple[str, int]:
+    """Open a backup file that did not exist before: ``<target>.<stamp>.bak``,
+    then ``<target>.<stamp>.1.bak`` and so on, so a second save in the same
+    second never overwrites the first one's backup."""
+    for n in itertools.count():
+        path = "%s.%s%s.bak" % (target, stamp, ".%d" % n if n else "")
+        try:
+            return path, os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _keep_owner(source: str, fd: int) -> bool:
+    """Give the open file ``fd`` the owner and group of ``source``. ``False``
+    when the system does not allow it; the group alone is kept where that is
+    possible. By descriptor, so nobody can swap the file for a link meanwhile."""
+    want, have = os.stat(source), os.fstat(fd)
+    if (want.st_uid, want.st_gid) == (have.st_uid, have.st_gid):
+        return True
+    for uid in (want.st_uid, -1):
+        try:
+            os.fchown(fd, uid, want.st_gid)
+        except OSError:
+            continue
+        return uid == want.st_uid or have.st_uid == want.st_uid
+    return False
 
 
 def _mode_of(path: str, override: Optional[int]) -> int:

@@ -24,6 +24,22 @@ defmodule HlPeers.HTTPTest do
     %{client: client, recorder: recorder}
   end
 
+  describe "the API key" do
+    test "a badly formed key is refused without being quoted" do
+      for key <- ["FAKEKEY\r\ntail", <<"FAKE", 0, "KEY">>, "\u201CFAKEKEY\u201D", <<"FAKE", 255>>] do
+        err = assert_raise Error, fn -> Client.new(api_key: key) end
+        assert err.kind == :invalid
+        assert err.parameter == "api_key"
+        refute inspect(err) =~ "FAKE"
+      end
+    end
+
+    test "stray whitespace is dropped" do
+      assert Client.new(api_key: " FAKEKEY\r\n").api_key == "FAKEKEY"
+      assert Client.new(api_key: "\n").api_key == nil
+    end
+  end
+
   describe "the peers endpoint" do
     test "decodes the envelope, the peers and the rate-limit block", %{client: client} do
       {:ok, %PeerList{} = page} = HlPeers.list_peers(client)
@@ -41,7 +57,7 @@ defmodule HlPeers.HTTPTest do
       assert page.rate_limit.policy =~ "anon-min"
       # A missing header is nil, never 0.
       assert page.rate_limit.retry_after == nil
-      assert page.etag == "\"sha256-b0ebc439696d65e6\""
+      assert page.etag == "\"sha256-97c5b8f587ef9521\""
       assert page.api_version == "1"
       assert page.envelope.attribution =~ "IPinfo"
       refute page.from_cache
@@ -211,7 +227,7 @@ defmodule HlPeers.HTTPTest do
       assert second.rate_limit.limit == 20
 
       [_, revalidation] = FixtureAdapter.requests(recorder)
-      assert {"if-none-match", "\"sha256-b0ebc439696d65e6\""} in revalidation.headers
+      assert {"if-none-match", "\"sha256-97c5b8f587ef9521\""} in revalidation.headers
     end
 
     test "the cache key includes whether a key was sent", %{recorder: recorder} do
@@ -225,7 +241,7 @@ defmodule HlPeers.HTTPTest do
     test "a caller-supplied If-None-Match answers NotModified, not a body", %{client: client} do
       {:ok, %NotModified{} = result} =
         HlPeers.list_peers(client, %Query{},
-          headers: [{"If-None-Match", "\"sha256-b0ebc439696d65e6\""}]
+          headers: [{"If-None-Match", "\"sha256-97c5b8f587ef9521\""}]
         )
 
       assert result.status == 304
@@ -262,7 +278,6 @@ defmodule HlPeers.HTTPTest do
       assert result.peer.uptime == 0.97
       assert result.peer.feeders == ["192.0.2.200"]
       assert result.peer.mempool.serves == true
-      assert result.peer.mempool.last_checked == ~U[2026-09-21 02:30:00Z]
       assert result.peer.auction.status == "holds_slot"
       assert result.peer.auction.slot == 3
       assert result.envelope.chain == "Mainnet"
@@ -492,7 +507,7 @@ defmodule HlPeers.HTTPTest do
       client = Client.new(base_url: "http://x.invalid")
 
       assert client.max_retries == 0
-      assert client.user_agent == "hl-peers-elixir/1.2.0"
+      assert client.user_agent == "hl-peers-elixir/1.3.0"
     end
   end
 

@@ -2,76 +2,107 @@ openapi: 3.1.0
 info:
   title: Hyperliquid Peer API v1
   version: "1.0.0"
-  summary: Public, filterable peer directory for automating hl-node peer selection.
+  summary: Find Hyperliquid nodes to peer with, look one up, or get a ready-made gossip config. Free, no key needed.
   description: |
-    A node runner's query surface over the Hyperliquid peer graph: "give me
-    peers in DE", "every tier-1 peer with a free gossip slot", "all sentries".
-    The intended terminal output is an `override_gossip_config.json` — see
-    `format=gossip_config`.
+    A public directory of the nodes (peers) in the Hyperliquid gossip network. Use it to find peers by country, cloud
+    region or tier, to look up one IP address, to count the network, and to get a ready-made gossip config for your own
+    Hyperliquid node. Read only. No key is needed.
 
-    **Paths are relative to the server URL.** A client takes the base URL as
-    configuration and never hardcodes a path prefix. This document is served
-    at `<base>/openapi.yaml`.
+    It does not serve prices, order books, trades or account data. Those come from Hyperliquid's own public API.
 
-    ## Access tiers
+    ## Start here
 
-    | tier | credential | purpose |
+    | You want | Call |
+    |---|---|
+    | A gossip config file for my node | `GET /peers?format=gossip_config&connectable=yes&max_blocks_behind=5&sort=random&limit=8` |
+    | Peers in Germany or the Netherlands that seem to have room | `GET /peers?cc=DE,NL&connectable=yes` |
+    | Is this IP a known node, and is it up to date? | `GET /peers/{ip}` |
+    | Which filter values exist, with counts | `GET /peers/facets` |
+    | How many nodes there are, by tier, city and status | `GET /network-map/summary` |
+    | Every node and the links between them (large, about 1 MB) | `GET /network-map/graph` |
+
+    ```
+    curl -s 'https://api.hypervisor.gg/peers?cc=JP&connectable=yes&limit=5'
+    ```
+
+    Add `network=testnet` to any of these calls for the testnet network.
+
+    ## Limits
+
+    | Caller | Requests | Rows per page |
     |---|---|---|
-    | anonymous | none | evaluation, one-shot config generation |
-    | free | `Authorization: Bearer <key>` | routine automation |
-    | paid | same | large-scale automation |
+    | No key | 20 a minute and 2,000 a day per IP address | 50 |
+    | Free key | 10 a second and 100,000 a month | 500 |
 
-    Anonymous callers get the same *fields* as keyed callers. What differs is
-    rate and page size — never truthfulness. A degraded answer that looks
-    authoritative is worse than a 429.
+    Send a key as `Authorization: Bearer <key>`. A key changes the limits and the page size, never the fields. How to get
+    one: https://hypervisor.gg/docs/peer-api/authentication. If you need more, write to hypervisor.hl@gmail.com.
 
-    ## Honesty rules
+    After a `429`, wait the number of seconds in `Retry-After`. To poll cheaply, send the last `ETag` back as
+    `If-None-Match`: a `304` means nothing changed and costs nothing against your limit.
 
-    * Three-state enums are never folded. `unknown` means *never observed*;
-      it is not `no` and not `false`.
-    * `null` is "not provided", never zero.
-    * `connectable` is an **estimate**, not a guarantee. See its schema.
-    * A producer that cannot currently build the graph answers `200` with
-      `available: false`. `503` is reserved for a genuine producer fault.
+    ## How to read an answer
 
-    ## Privacy posture
+    * An empty list in a `200` means that no peer matches your filters. When we have no list, or only one older than 2 hours,
+      the answer is a `503`.
+    * `null` and `unknown` mean "we do not know". They never mean no, false or zero.
+    * `connectable` is an estimate, not a promise.
+    * With `fields=` a peer carries only the fields you asked for, plus `id`.
+    * New fields and new values can appear at any time. Ignore what you do not know. A breaking change would get a new
+      major version; the current one is in every answer (`version: "v1"`) and in the `API-Version` header.
 
-    The API returns only what our scan of the public gossip network returns —
-    topology, heights and reachability — plus enrichment of that data: tier
-    and labels, geo/ASN from public IP data, uptime, and `blocks_behind`. A
-    node's IP appears only if the scan observed it. There is no opt-out
-    mechanism.
+    ## Errors
 
-    Two per-peer signals are published beside the scan: `mempool` (does the
-    peer serve the mempool) and `auction` (the peer's status in the on-chain
-    gossip read-priority auction). `null` means unknown in both.
+    Every error is `application/problem+json` (RFC 9457). The last part of `type` is the stable error name.
 
-    ## Geo accuracy
+    | Error name | Status | What to do |
+    |---|---|---|
+    | `invalid-filter-value`, `invalid-parameter` | 400 | Fix the parameter named in `parameter`; `allowed` lists valid values when there is a fixed set |
+    | `unknown-parameter` | 400 | Remove or respell the parameter; `allowed` lists every parameter |
+    | `filter-unavailable` | 400 | Drop this filter: the data behind it is not published now (see `/peers/facets`) |
+    | `filter-removed` | 400 | Use `serves_mempool` instead |
+    | `network-not-served`, `chain-not-served` | 400 | Use `network=mainnet` or `network=testnet`, and leave `chain` out |
+    | `cursor-expired`, `invalid-cursor` | 400 | Start again from the first page, without `cursor` |
+    | `invalid-ip` | 400 | Send a plain IPv4 address |
+    | `empty-root-list` | 400 | No peer matches; use fewer filters |
+    | `invalid-api-key` | 401 | Fix the key, or send none |
+    | `peer-not-found` | 404 | The address is well formed but not in the directory |
+    | `not-found` | 404 | No such path; use the paths in this document |
+    | `rate-limited` | 429 | Wait `Retry-After` seconds, or use a key |
+    | `producer-unavailable` | 503 | Wait `Retry-After` seconds, then try again |
 
-    Country labels carry `cc_confidence` (`high` / `medium` / `low`: how
-    confident the label is) and `cc_source`. A label we have reason to doubt
-    is not published (`cc: null`). `region` is set only for cloud-hosted
-    peers.
-    Country and ASN data come from IPinfo Lite: IP address data is powered
-    by [IPinfo](https://ipinfo.io) (CC BY-SA 4.0). Where the network map
-    serves city clusters (`cities`), their positions come from DB-IP City
-    Lite: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0). A peer
-    then carries only its cluster id (`city`); no per-IP coordinate is
-    published. The attribution for every source in use is also in every
-    response (`attribution`).
+    ## Where the data comes from
 
-    ## Versioning
+    The API publishes what any participant of the public gossip network can observe (address, height, peer list), plus the
+    country and network owner of each address from public IP data. A country label we doubt is left out (`cc: null`).
 
-    Paths carry no version. The major version is in every body
-    (`version: "v1"`) and in the `API-Version` response header. Additive
-    changes land in v1 at any time; a breaking change would ship under `/v2`.
+    Listed addresses are those visible on the public network. There is no opt-out today:
+    https://hypervisor.gg/docs/peer-api/privacy
 
+    IP address data is powered by [IPinfo](https://ipinfo.io) (CC BY-SA 4.0). City positions: [IP Geolocation by
+    DB-IP](https://db-ip.com) (CC BY 4.0). If you show country, network or city data, show the `attribution` text of the
+    answer next to it.
+
+    ## Changelog
+
+    * **2026-12-26**: this document rewritten: an example for every answer, an error table, corrected limits. Answers are
+      unchanged.
+    * **2026-12-20**: `auction` gains `label`, the status as display text.
+    * **2026-12-19**: `mempool` loses two deprecated fields.
+    * **2026-12-13**: `serves` (in `mempool`) and `connectable` are published again and change at most once an hour. The other
+      `mempool` fields are always `null`.
+    * **2026-10-25**: `format=gossip_config` lists only peers with a known block height.
+    * **2026-10-23**: `format=gossip_config` gains `split_client_blocks`.
+    * **2026-10-12**: city clusters (`cities`, and `city` on each peer).
+    * **2026-09-29**: `mempool` and `auction` on every peer, with filters.
+    * **2026-09-28**: country and network owner for every peer; `country` parameter; newest first by default.
+    * **2026-09-23**: first version.
   license:
     name: MIT
     identifier: MIT
   contact:
     name: Peer API
     url: https://hypervisor.gg/docs/peer-api
+    email: hypervisor.hl@gmail.com
 
 servers:
   - url: https://api.hypervisor.gg
@@ -92,24 +123,18 @@ paths:
     get:
       tags: [peers]
       operationId: listPeers
-      summary: List peers matching a filter.
+      summary: List peers that match a filter, or get a gossip config made from them.
       description: |
-        Filter families **AND** together; CSV values within one family **OR**.
-        An unrecognised member of a closed enum is a `400`, never a silent drop
-        — a typo'd bucket that quietly matched nothing reads to an operator as a
-        finding about the network.
+        Different filters narrow the result together (AND). Several values in one filter, separated by commas, widen it (OR):
+        `cc=DE,NL&tier=1` means tier 1 in Germany or the Netherlands.
 
-        `limit`/`cursor` are clamped rather than rejected: a caller asking for
-        10 000 rows wants as many as we will give.
+        A misspelt parameter or value is a `400`, never an unfiltered list. `limit` is the exception: a number that is too
+        high is lowered to your page size.
 
-        An UNKNOWN query parameter is a `400` `unknown-parameter`: a typo'd
-        family name that was ignored would return the unfiltered set to a
-        caller who believes it is filtered. A parameter removed from the
-        contract is a `400` `filter-removed`.
+        To read every page, send `next_cursor` back as `cursor` with the same filters until it is `null`. If you get
+        `cursor-expired`, the data was refreshed meanwhile: start again from the first page.
 
-        Sort order always ends in the IP as a tiebreak, so pages are stable
-        within one data generation. `out_deg` sorts ascending,
-        `last_seen` newest first; a missing value sorts last.
+        With `format=gossip_config` the answer is the config file itself, not a list.
       parameters:
         - $ref: '#/components/parameters/Chain'
         - $ref: '#/components/parameters/Network'
@@ -142,11 +167,9 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: |
-            A page of peers. `available: false` means the producer could not
-            build a graph — `peers` is then empty and that is not a finding
-            about the network.
+          description: One page of peers, or the config file with `format=gossip_config`.
           headers:
+            API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
             RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
@@ -158,174 +181,235 @@ paths:
               schema: { $ref: '#/components/schemas/PeerList' }
               examples:
                 inCountry:
-                  summary: "Peers in DE (`cc=DE`)"
-                  description: |
-                    `cc` is the broadest geo key; `region` is coarser and is
-                    populated for fewer peers.
+                  summary: Peers in Germany that seem to have room (`cc=DE&connectable=yes&limit=2`)
                   value:
                     version: v1
                     available: true
                     stale: false
                     chain: Mainnet
-                    generated_at: "2026-09-21T02:35:00Z"
-                    next_sweep_at: "2026-09-21T02:40:00Z"
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
                     count: 2
-                    total: 2
-                    next_cursor: null
+                    total: 71
+                    next_cursor: SFMyNTY.example-cursor
                     peers:
-                      - id: "192.0.2.10"
-                        tier: 1
-                        state: responsive
-                        role: sentry
-                        cc: DE
-                        region: null
-                        asn: null
-                        org: null
-                        operator: "Example Operator"
-                        name: "Example Operator"
-                        in_deg: 3
-                        out_deg: 5
-                        latest_height: 812345678
-                        blocks_behind: 0
-                        live: true
-                        connectable: "yes"
-                        labels: [sentry]
-                        last_seen: "2026-09-21T02:34:58Z"
-                        uptime: null
-                        version: null
-                      - id: "192.0.2.11"
-                        tier: 2
-                        state: responsive
-                        role: null
-                        cc: DE
-                        region: null
-                        asn: null
-                        org: null
-                        operator: null
-                        name: null
-                        in_deg: 1
-                        out_deg: 2
-                        latest_height: 812345677
-                        blocks_behind: 1
-                        live: true
-                        connectable: "yes"
-                        labels: []
-                        last_seen: "2026-09-21T02:34:58Z"
-                        uptime: null
-                        version: null
-                notFullInRegion:
-                  summary: "peers estimated to have a free inbound slot in a region"
-                  description: |
-                    `accepting=true` is the honest name for this. It selects
-                    `connectable: "yes"`, which is an estimate, not a
-                    guarantee — it can be wrong in both directions.
+                    - id: 192.0.2.10
+                      tier: 1
+                      state: responsive
+                      role: null
+                      cc: DE
+                      cc_confidence: medium
+                      cc_source: db
+                      region: null
+                      asn: AS64500
+                      org: Example Hosting
+                      city: null
+                      operator: null
+                      name: null
+                      in_deg: 1
+                      out_deg: 2
+                      feeders:
+                      - 192.0.2.200
+                      latest_height: 1269450497
+                      blocks_behind: 1
+                      live: true
+                      connectable: "yes"
+                      labels: []
+                      last_seen: '2026-12-24T11:35:00Z'
+                      version: null
+                      uptime: null
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                    - id: 192.0.2.11
+                      tier: 2
+                      state: responsive
+                      role: null
+                      cc: DE
+                      cc_confidence: medium
+                      cc_source: db
+                      region: null
+                      asn: AS64500
+                      org: Example Hosting
+                      city: null
+                      operator: null
+                      name: null
+                      in_deg: 1
+                      out_deg: 0
+                      feeders:
+                      - 192.0.2.200
+                      latest_height: 1269450497
+                      blocks_behind: 3
+                      live: true
+                      connectable: "yes"
+                      labels: []
+                      last_seen: '2026-12-24T11:35:00Z'
+                      version: null
+                      uptime: null
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                chosenFields:
+                  summary: Only some fields (`fields=id,tier,cc,connectable&tier=1&limit=2`)
                   value:
                     version: v1
                     available: true
                     stale: false
                     chain: Mainnet
-                    generated_at: "2026-09-21T02:35:00Z"
-                    next_sweep_at: "2026-09-21T02:40:00Z"
-                    count: 1
-                    total: 14
-                    next_cursor: "eyJvIjoxfQ"
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
+                    count: 2
+                    total: 230
+                    next_cursor: SFMyNTY.example-cursor
                     peers:
-                      - id: "198.51.100.7"
-                        tier: 1
-                        state: responsive
-                        role: null
-                        cc: SG
-                        region: null
-                        asn: null
-                        org: null
-                        operator: null
-                        name: null
-                        in_deg: 2
-                        out_deg: 1
-                        latest_height: 812345678
-                        blocks_behind: 0
-                        live: true
-                        connectable: "yes"
-                        labels: []
-                        last_seen: "2026-09-21T02:34:58Z"
-                        uptime: null
-                        version: null
-                tierOne:
-                  summary: "all tier-1 peers (exact, not a ceiling)"
-                  description: |
-                    `tier=1` is EXACT. The pre-existing `max_tier` parameter is a
-                    ceiling and would also return tier 0. Both are offered and
-                    they are not interchangeable.
-                  value:
-                    version: v1
-                    available: true
-                    stale: false
-                    chain: Mainnet
-                    generated_at: "2026-09-21T02:35:00Z"
-                    next_sweep_at: "2026-09-21T02:40:00Z"
-                    count: 1
-                    total: 137
-                    next_cursor: "eyJvIjoxfQ"
-                    peers:
-                      - id: "198.51.100.20"
-                        tier: 1
-                        state: responsive
-                        role: null
-                        cc: JP
-                        region: null
-                        asn: null
-                        org: null
-                        operator: null
-                        name: null
-                        in_deg: 4
-                        out_deg: 6
-                        latest_height: 812345678
-                        blocks_behind: 0
-                        live: true
-                        connectable: "no"
-                        labels: []
-                        last_seen: "2026-09-21T02:34:58Z"
-                        uptime: null
-                        version: null
+                    - id: 192.0.2.10
+                      tier: 1
+                      cc: DE
+                      connectable: "yes"
+                    - id: 198.51.100.20
+                      tier: 1
+                      cc: JP
+                      connectable: "no"
                 sentries:
-                  summary: "all sentry peers"
-                  description: |
-                    `label=sentry` selects the sentry peers. `tier=0` returns
-                    the same set today, but they are different questions and
-                    may diverge; a client should ask the one it means.
+                  summary: Foundation sentry nodes (`label=sentry:foundation&limit=1`)
                   value:
                     version: v1
                     available: true
                     stale: false
                     chain: Mainnet
-                    generated_at: "2026-09-21T02:35:00Z"
-                    next_sweep_at: "2026-09-21T02:40:00Z"
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
                     count: 1
-                    total: 61
-                    next_cursor: "eyJvIjoxfQ"
+                    total: 28
+                    next_cursor: SFMyNTY.example-cursor
                     peers:
-                      - id: "192.0.2.200"
-                        tier: 0
-                        state: responsive
-                        role: sentry
-                        cc: US
-                        region: null
-                        asn: null
-                        org: null
-                        operator: null
-                        name: "Foundation #13"
-                        in_deg: 0
-                        out_deg: 8
-                        latest_height: 812345678
-                        blocks_behind: 0
-                        live: true
-                        connectable: "no"
-                        labels: [tier0, sentry, "sentry:foundation"]
-                        last_seen: "2026-09-21T02:34:58Z"
-                        uptime: null
-                        version: null
+                    - id: 192.0.2.200
+                      tier: 0
+                      state: responsive
+                      role: null
+                      cc: US
+                      cc_confidence: medium
+                      cc_source: db
+                      region: null
+                      asn: AS64500
+                      org: Example Hosting
+                      city: null
+                      operator: null
+                      name: 'Foundation #13'
+                      in_deg: 0
+                      out_deg: 8
+                      feeders: []
+                      latest_height: 1269450497
+                      blocks_behind: 0
+                      live: true
+                      connectable: "no"
+                      labels:
+                      - tier0
+                      - sentry
+                      - sentry:foundation
+                      last_seen: '2026-12-24T11:35:00Z'
+                      version: null
+                      uptime: null
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                testnet:
+                  summary: Testnet (`network=testnet&limit=1`)
+                  value:
+                    version: v1
+                    available: true
+                    stale: false
+                    chain: Testnet
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
+                    count: 1
+                    total: 342
+                    next_cursor: SFMyNTY.example-cursor
+                    peers:
+                    - id: 203.0.113.9
+                      tier: null
+                      state: responsive
+                      role: null
+                      cc: JP
+                      cc_confidence: high
+                      cc_source: cloud-range
+                      region: aws:ap-northeast-1
+                      asn: AS64500
+                      org: Example Hosting
+                      city: null
+                      operator: null
+                      name: null
+                      in_deg: 0
+                      out_deg: 0
+                      feeders: []
+                      latest_height: 1269450497
+                      blocks_behind: 1
+                      live: true
+                      connectable: "yes"
+                      labels: []
+                      last_seen: '2026-12-24T11:35:00Z'
+                      version: '1634'
+                      uptime: 1.0
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                    network: testnet
+                noMatch:
+                  summary: Nothing matches the filter
+                  value:
+                    version: v1
+                    available: true
+                    stale: false
+                    chain: Mainnet
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
+                    count: 0
+                    total: 0
+                    next_cursor: null
+                    peers: []
                 unavailable:
-                  summary: Producer cannot build the graph (availability, not error)
+                  summary: The data cannot be built right now; try again later
                   value:
                     version: v1
                     available: false
@@ -333,6 +417,7 @@ paths:
                     chain: Mainnet
                     generated_at: null
                     next_sweep_at: null
+                    attribution: null
                     count: 0
                     total: 0
                     next_cursor: null
@@ -341,20 +426,28 @@ paths:
               schema: { $ref: '#/components/schemas/GossipConfig' }
               examples:
                 gossipConfig:
-                  summary: "format=gossip_config — drop-in override file"
-                  description: |
-                    The exact bytes an operator writes to the node's gossip
-                    override file, in the minimal form hl-node accepts.
+                  summary: '`format=gossip_config&limit=3`'
+                  description: Save it unchanged as `override_gossip_config.json` for your node, then restart the node.
                   value:
                     root_node_ips:
-                      - Ip: "192.0.2.10"
-                      - Ip: "192.0.2.11"
-                      - Ip: "198.51.100.7"
+                    - Ip: 192.0.2.10
+                    - Ip: 192.0.2.11
+                    - Ip: 198.51.100.7
                     try_new_peers: true
                     chain: Mainnet
+                mempoolConfig:
+                  summary: '`format=gossip_config&serves_mempool=true&limit=2`'
+                  value:
+                    root_node_ips:
+                    - Ip: 192.0.2.10
+                    - Ip: 198.51.100.7
+                    try_new_peers: false
+                    split_client_blocks: true
+                    chain: Mainnet
         '304':
-          description: Not modified — the caller's `If-None-Match` matched.
+          description: Nothing changed since the `ETag` you sent. No body.
           headers:
+            API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -366,11 +459,12 @@ paths:
     get:
       tags: [peers]
       operationId: getPeer
-      summary: One peer's public dossier.
+      summary: Look up one peer by its IPv4 address.
       description: |
-        A malformed IPv4 is a `400`; a well-formed IPv4 we have never seen is a
-        `404`. The two must not collapse into one answer — a client generating a
-        config needs to tell "you typed it wrong" from "we do not know it".
+        Everything the directory knows about one address: place, tier, block height, who feeds it.
+
+        `404` means the address is not in the directory. It does not prove that no node runs there. `400` `invalid-ip` means the
+        address is not a plain IPv4 address.
       parameters:
         - name: ip
           in: path
@@ -388,47 +482,80 @@ paths:
         '200':
           description: The peer.
           headers:
+            API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
             RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
             RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
             RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+            RateLimit-Policy: { $ref: '#/components/headers/RateLimitPolicy' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PeerEnvelope' }
               examples:
                 found:
+                  summary: A known peer
                   value:
                     version: v1
                     available: true
                     stale: false
                     chain: Mainnet
-                    generated_at: "2026-09-21T02:35:00Z"
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
                     peer:
-                      id: "192.0.2.10"
+                      id: 192.0.2.10
                       tier: 1
                       state: responsive
-                      role: sentry
+                      role: null
                       cc: DE
+                      cc_confidence: medium
+                      cc_source: db
                       region: null
-                      asn: null
-                      org: null
-                      operator: "Example Operator"
-                      name: "Example Operator"
-                      in_deg: 3
-                      out_deg: 5
-                      feeders: ["192.0.2.200"]
-                      latest_height: 812345678
-                      blocks_behind: 0
+                      asn: AS64500
+                      org: Example Hosting
+                      city: null
+                      operator: null
+                      name: null
+                      in_deg: 1
+                      out_deg: 2
+                      feeders:
+                      - 192.0.2.200
+                      latest_height: 1269450497
+                      blocks_behind: 1
                       live: true
                       connectable: "yes"
-                      labels: [sentry]
-                      last_seen: "2026-09-21T02:34:58Z"
-                      uptime: null
+                      labels: []
+                      last_seen: '2026-12-24T11:35:00Z'
                       version: null
+                      uptime: null
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                unavailable:
+                  summary: The data cannot be built right now; try again later
+                  value:
+                    version: v1
+                    available: false
+                    stale: false
+                    chain: Mainnet
+                    generated_at: null
+                    next_sweep_at: null
+                    attribution: null
+                    peer: null
         '304':
-          description: Not modified.
+          description: Nothing changed since the `ETag` you sent. No body.
           headers:
+            API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -440,22 +567,15 @@ paths:
     get:
       tags: [discovery]
       operationId: getPeerFacets
-      summary: The valid values of every filter, with counts.
+      summary: List the values each filter accepts today, with counts.
       description: |
-        Discovery, so a client never hardcodes a region list or guesses a label.
-        Counts are over the CURRENT published graph after any filters supplied
-        here, so a client can pre-check that a query will match something before
-        paging it.
+        Call this first when you do not know which countries, regions, networks (`asn`) or labels exist. It takes the same filters
+        as `/peers`, so it also tells you how many peers a filter would match before you page through them.
 
-        A facet whose underlying attribute is not collected is present with
-        `available: false` and an empty `values` list — distinguishable from a
-        facet that is collected and happens to be empty.
+        Facets: `tier`, `cc`, `region`, `asn`, `role`, `label`, `state`, `connectable`, `version`, `uptime`, `serves_mempool`,
+        `auction`. A facet with `available: false` is not published now, and filtering on it is a `400`.
 
-        Facets: `tier`, `cc`, `region`, `asn`, `role`, `label`, `state`,
-        `connectable`, `version`, `uptime`. Closed enums (`label`, `state`,
-        `connectable`) are zero-filled. `uptime` values are `min_uptime`
-        thresholds with CUMULATIVE counts (the count at `"0.95"` is what
-        `min_uptime=0.95` returns) plus `"null"` for no reading.
+        The `uptime` values are thresholds: the count at `"0.95"` is what `min_uptime=0.95` returns.
       parameters:
         - $ref: '#/components/parameters/Chain'
         - $ref: '#/components/parameters/Network'
@@ -481,82 +601,136 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: Facet values and counts.
+          description: The filter values and their counts.
           headers:
+            API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
             Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+            RateLimit-Policy: { $ref: '#/components/headers/RateLimitPolicy' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Facets' }
               examples:
                 facets:
+                  summary: Mainnet, no filter (lists shortened)
                   value:
                     version: v1
                     available: true
                     stale: false
                     chain: Mainnet
-                    generated_at: "2026-09-21T02:35:00Z"
-                    total: 912
+                    generated_at: '2026-12-24T11:00:00Z'
+                    next_sweep_at: null
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
+                    total: 948
                     facets:
                       tier:
                         available: true
                         values:
-                          - { value: "0", count: 61 }
-                          - { value: "1", count: 137 }
-                          - { value: "2", count: 604 }
-                          - { value: "null", count: 110 }
+                        - value: '0'
+                          count: 51
+                        - value: '1'
+                          count: 230
+                        - value: "null"
+                          count: 22
                       cc:
                         available: true
                         values:
-                          - { value: "JP", count: 341 }
-                          - { value: "DE", count: 122 }
-                          - { value: "US", count: 118 }
+                        - value: JP
+                          count: 538
+                        - value: US
+                          count: 115
+                        - value: DE
+                          count: 97
                       region:
-                        available: false
-                        values: []
+                        available: true
+                        values:
+                        - value: "null"
+                          count: 618
+                        - value: aws:ap-northeast-1
+                          count: 265
                       asn:
-                        available: false
-                        values: []
+                        available: true
+                        values:
+                        - value: AS16509
+                          count: 285
+                        - value: AS24940
+                          count: 107
                       role:
                         available: true
                         values:
-                          - { value: "sentry", count: 61 }
-                          - { value: "null", count: 851 }
+                        - value: "null"
+                          count: 948
                       label:
                         available: true
                         values:
-                          - { value: "tier0", count: 61 }
-                          - { value: "sentry", count: 61 }
-                          - { value: "sentry:foundation", count: 25 }
-                          - { value: "sentry:operator", count: 36 }
-                          - { value: "unreachable", count: 94 }
+                        - value: sentry
+                          count: 51
+                        - value: sentry:foundation
+                          count: 28
                       state:
                         available: true
                         values:
-                          - { value: "responsive", count: 818 }
-                          - { value: "open", count: 0 }
-                          - { value: "full", count: 0 }
-                          - { value: "syncing", count: 0 }
-                          - { value: "unreachable", count: 94 }
-                          - { value: "unknown", count: 0 }
+                        - value: responsive
+                          count: 812
+                        - value: unreachable
+                          count: 136
                       connectable:
                         available: true
                         values:
-                          - { value: "yes", count: 517 }
-                          - { value: "no", count: 301 }
-                          - { value: "unknown", count: 94 }
+                        - value: "yes"
+                          count: 624
+                        - value: "no"
+                          count: 173
+                        - value: unknown
+                          count: 151
                       version:
                         available: false
                         values: []
                       uptime:
+                        available: false
+                        values: []
+                      serves_mempool:
                         available: true
                         values:
-                          - { value: "0.99", count: 402 }
-                          - { value: "0.95", count: 611 }
-                          - { value: "0.9", count: 700 }
-                          - { value: "0.5", count: 790 }
-                          - { value: "null", count: 122 }
+                        - value: "true"
+                          count: 28
+                        - value: "false"
+                          count: 9
+                        - value: "null"
+                          count: 911
+                      auction:
+                        available: true
+                        values:
+                        - value: holds_slot
+                          count: 1
+                        - value: bidding
+                          count: 3
+                        - value: bid_before
+                          count: 24
+                        - value: "null"
+                          count: 920
+                    geo_coverage:
+                      peers: 948
+                      asn: 1.0
+                      cc: 0.9979
+                      region: 0.3481
+                      cc_confidence:
+                        high: 0.3481
+                        medium: 0.5876
+                        low: 0.0622
+                      withheld_contradicted: 2
+                      source: ipinfo_lite
+                      db_version: '2026-12-15'
+        '304':
+          description: Nothing changed since the `ETag` you sent. No body.
+          headers:
+            API-Version: { $ref: '#/components/headers/ApiVersion' }
+            ETag: { $ref: '#/components/headers/ETag' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -564,43 +738,154 @@ paths:
     get:
       tags: [peers]
       operationId: getNetworkMapGraph
-      summary: The whole published peer graph — nodes, edges and the tier histogram.
+      summary: Get every peer and every link between peers in one answer.
       description: |
-        The same published node set as `/peers` (each node carries the same
-        fields as a `/peers` row), plus the directed `edges` between published
-        nodes and a tier histogram. A node or edge that `/peers` does not
-        publish is never here either.
+        The same peers as `/peers`, plus `edges` (who feeds whom), counts by tier, and city clusters. Large: about 1 MB for
+        mainnet without filters. For counts only, use `/network-map/summary`.
 
-        **Access:** public. The anonymous tier may call it without a key, under
-        the same anonymous rate limits as `/peers`; a key raises the limits to its plan. A present but
-        invalid key is a `401`.
+        Filters keep only links between the peers that remain, and `in_deg`, `out_deg` and `feeders` are recounted for them.
 
-        Filters narrow the node set; edges are kept only between surviving
-        nodes. A producer that cannot currently build the graph answers `200`
-        with `available: false`.
+        This path differs from `/peers` in two ways. `cc`, `operator` and `label` take one exact value, not a list. A parameter
+        it does not know is ignored, not refused.
       parameters:
-        - { name: max_tier, in: query, description: "Only nodes at tier <= this.", schema: { type: integer, minimum: 0 } }
-        - { name: show_unreached, in: query, description: "Include nodes with `tier: null`.", schema: { type: boolean, default: true } }
-        - { name: hide_unreachable, in: query, description: "Drop nodes whose `state` is `unreachable`.", schema: { type: boolean, default: false } }
-        - { name: connectable, in: query, description: "CSV over `yes`, `no`, `unknown`.", schema: { type: string } }
-        - { name: cc, in: query, description: "ISO 3166-1 alpha-2 country code.", schema: { type: string } }
-        - { name: operator, in: query, schema: { type: string } }
-        - { name: label, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/GraphMaxTier'
+        - $ref: '#/components/parameters/ShowUnreached'
+        - $ref: '#/components/parameters/HideUnreachable'
+        - $ref: '#/components/parameters/Connectable'
+        - $ref: '#/components/parameters/GraphCc'
+        - $ref: '#/components/parameters/GraphOperator'
+        - $ref: '#/components/parameters/GraphLabel'
         - $ref: '#/components/parameters/ServesMempool'
         - $ref: '#/components/parameters/Auction'
         - $ref: '#/components/parameters/Network'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The graph.
+          description: The peers, the links and the counts.
           headers:
             API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+            RateLimit-Policy: { $ref: '#/components/headers/RateLimitPolicy' }
           content:
             application/json:
+              examples:
+                graph:
+                  summary: Two peers and one link
+                  value:
+                    version: v1
+                    available: true
+                    stale: false
+                    generated_at: '2026-12-24T11:00:00Z'
+                    operator_nodes:
+                      count: null
+                    node_count: 2
+                    edge_count: 1
+                    tier_count: 2
+                    unreached: 0
+                    tiers:
+                    - tier: 0
+                      count: 1
+                    - tier: 1
+                      count: 1
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
+                    cities:
+                    - id: DE-nuremberg
+                      name: Nuremberg
+                      cc: DE
+                      lat: 49.5
+                      lon: 11.1
+                      peers: 1
+                      tiers:
+                        '1': 1
+                    truncated: false
+                    nodes:
+                    - id: 192.0.2.200
+                      tier: 0
+                      state: responsive
+                      role: null
+                      cc: US
+                      cc_confidence: medium
+                      cc_source: db
+                      region: null
+                      asn: AS64500
+                      org: Example Hosting
+                      city: null
+                      operator: null
+                      name: 'Foundation #13'
+                      in_deg: 0
+                      out_deg: 1
+                      feeders: []
+                      latest_height: 1269450497
+                      blocks_behind: 0
+                      live: true
+                      connectable: "no"
+                      labels:
+                      - tier0
+                      - sentry
+                      - sentry:foundation
+                      last_seen: '2026-12-24T11:35:00Z'
+                      version: null
+                      uptime: null
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                    - id: 192.0.2.10
+                      tier: 1
+                      state: responsive
+                      role: null
+                      cc: DE
+                      cc_confidence: medium
+                      cc_source: db
+                      region: null
+                      asn: AS64500
+                      org: Example Hosting
+                      city: DE-nuremberg
+                      operator: null
+                      name: null
+                      in_deg: 1
+                      out_deg: 0
+                      feeders:
+                      - 192.0.2.200
+                      latest_height: 1269450497
+                      blocks_behind: 1
+                      live: true
+                      connectable: "yes"
+                      labels: []
+                      last_seen: '2026-12-24T11:35:00Z'
+                      version: null
+                      uptime: null
+                      mempool:
+                        serves: null
+                        verdict: null
+                        last_confirmed: null
+                        last_attempted: null
+                        last_tx_seen: null
+                      auction:
+                        status: null
+                        slot: null
+                        since: null
+                        last_bid_at: null
+                        label: null
+                    edges:
+                    - from: 192.0.2.200
+                      to: 192.0.2.10
+                      span: 1
               schema: { $ref: '#/components/schemas/NetworkMapGraph' }
         '304':
-          description: Not modified (free, keyed or anonymous).
+          description: Nothing changed since the `ETag` you sent. No body.
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -610,37 +895,85 @@ paths:
     get:
       tags: [peers]
       operationId: getNetworkMapSummary
-      summary: The graph envelope and per-bucket counts, without nodes or edges.
+      summary: Count the network by tier, city, free room, mempool and auction status.
       description: |
-        `/network-map/graph` after the same filters, without `nodes`, `edges`
-        and `truncated`, plus zero-filled counts for `connectable`,
-        `serves_mempool` and `auction`.
+        The counts of `/network-map/graph` after the same filters, without the peers and links. Small and quick: use it for
+        "how many nodes are there" questions.
 
-        **Access:** public, like `/network-map/graph` (anonymous tier without
-        a key; a key raises the limits to its plan).
+        As on `/network-map/graph`, `cc`, `operator` and `label` take one exact value, and a parameter it does not know is
+        ignored.
       parameters:
-        - { name: max_tier, in: query, schema: { type: integer, minimum: 0 } }
-        - { name: show_unreached, in: query, schema: { type: boolean, default: true } }
-        - { name: hide_unreachable, in: query, schema: { type: boolean, default: false } }
-        - { name: connectable, in: query, schema: { type: string } }
-        - { name: cc, in: query, schema: { type: string } }
-        - { name: operator, in: query, schema: { type: string } }
-        - { name: label, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/GraphMaxTier'
+        - $ref: '#/components/parameters/ShowUnreached'
+        - $ref: '#/components/parameters/HideUnreachable'
+        - $ref: '#/components/parameters/Connectable'
+        - $ref: '#/components/parameters/GraphCc'
+        - $ref: '#/components/parameters/GraphOperator'
+        - $ref: '#/components/parameters/GraphLabel'
         - $ref: '#/components/parameters/ServesMempool'
         - $ref: '#/components/parameters/Auction'
         - $ref: '#/components/parameters/Network'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The summary.
+          description: The counts.
           headers:
             API-Version: { $ref: '#/components/headers/ApiVersion' }
             ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+            RateLimit-Reset: { $ref: '#/components/headers/RateLimitReset' }
+            RateLimit-Policy: { $ref: '#/components/headers/RateLimitPolicy' }
           content:
             application/json:
+              examples:
+                summary:
+                  summary: Mainnet (lists shortened)
+                  value:
+                    version: v1
+                    available: true
+                    stale: false
+                    generated_at: '2026-12-24T11:00:00Z'
+                    operator_nodes:
+                      count: null
+                    node_count: 948
+                    edge_count: 2917
+                    tier_count: 11
+                    unreached: 22
+                    tiers:
+                    - tier: 0
+                      count: 51
+                    - tier: 1
+                      count: 230
+                    - tier: 2
+                      count: 284
+                    attribution: IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0
+                    cities:
+                    - id: DE-nuremberg
+                      name: Nuremberg
+                      cc: DE
+                      lat: 49.5
+                      lon: 11.1
+                      peers: 1
+                      tiers:
+                        '1': 1
+                    connectable:
+                      "yes": 624
+                      "no": 173
+                      unknown: 151
+                    serves_mempool:
+                      "true": 28
+                      "false": 9
+                      "null": 911
+                    auction:
+                      holds_slot: 1
+                      bidding: 3
+                      bid_before: 24
+                      "null": 920
               schema: { $ref: '#/components/schemas/NetworkMapSummary' }
         '304':
-          description: Not modified (free, keyed or anonymous).
+          description: Nothing changed since the `ETag` you sent. No body.
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -650,115 +983,92 @@ paths:
     get:
       tags: [discovery]
       operationId: getOpenApiDocument
-      summary: This document.
-      description: Served byte-for-byte from the committed file, behind the same flag.
+      summary: Get this document.
+      description: The OpenAPI 3.1 description of this API, as YAML.
       security:
         - {}
       responses:
         '200':
-          description: The OpenAPI 3.1 document.
+          description: The document.
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
           content:
             application/yaml:
+              examples:
+                start:
+                  summary: The first lines
+                  value: |
+                    openapi: 3.1.0
+                    info:
+                      title: Hyperliquid Peer API v1
               schema: { type: string }
         '304':
-          description: Not modified.
+          description: Nothing changed since the `ETag` you sent. No body.
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
 components:
   securitySchemes:
     bearerApiKey:
       type: http
       scheme: bearer
-      bearerFormat: "hlp_live_<26 chars>"
-      description: |
-        An API key. Omit it entirely to call anonymously — anonymous
-        is a supported tier, not an error state. A key that is present but
-        invalid is a `401`; a key that is absent is not.
+      bearerFormat: "hlp_<43 chars>"
+      description: Optional. Without a key you get the no-key limits. A key that is sent but not valid is a `401`, so leave the header out rather than sending an empty or old key.
 
   headers:
     ApiVersion:
-      description: The API major version (`1`). Sent on every response, errors included; informational.
+      description: The major version of the API. On every answer, errors included.
       schema: { type: string, const: "1" }
     ETag:
-      description: |
-        Strong validator computed from the published snapshot's content
-        fingerprint plus the normalised query — before any body is built, so
-        a matching `If-None-Match` is cheap. Identical content and query give
-        the same ETag on every replica. `If-None-Match: *` is not honoured.
+      description: Fingerprint of this answer. Send it back as `If-None-Match` to ask "has it changed?".
       schema: { type: string }
-      example: '"sha256-3f1c…"'
+      example: '"sha256-dcd693cce2a3ab5e"'
     CacheControl:
-      description: |
-        The data is refreshed every few minutes, so a short max-age is
-        correct. `public` for anonymous responses, `private` for
-        keyed ones; both vary on `Authorization` / `X-API-Key`. Anonymous
-        (shared-cacheable) responses carry `RateLimit-Policy` but NOT the
-        per-client `RateLimit-Limit/-Remaining/-Reset` triple; a `429` carries
-        it and is `no-store`.
+      description: How long you may reuse the answer. The data is refreshed every few minutes, so asking more often than once a minute gains nothing.
       schema: { type: string }
       example: "public, max-age=60"
     RateLimitLimit:
-      description: IETF draft-ietf-httpapi-ratelimit-headers. Quota units in the expiring window.
+      description: Requests allowed in the current window. Answers to calls without a key may leave it out; read `RateLimit-Policy` then.
       schema: { type: integer }
       example: 20
     RateLimitRemaining:
-      description: Quota units remaining in the current window.
+      description: Requests left in the current window.
       schema: { type: integer }
       example: 17
     RateLimitReset:
-      description: Seconds until the current window resets.
+      description: Seconds until the current window ends.
       schema: { type: integer }
       example: 42
     RateLimitPolicy:
-      description: The full policy, including the daily cap a client cannot see from the window alone.
+      description: 'All limits that apply to you: `q` requests per `w` seconds.'
       schema: { type: string }
-      example: '"anon-min";q=20;w=60, "anon-day";q=2000;w=86400'
+      example: '"anon-minute";q=20;w=60, "anon-day";q=2000;w=86400'
     RetryAfter:
-      description: Seconds to wait. Always present on a 429.
+      description: Seconds to wait before the next request. On every `429` and `503`.
       schema: { type: integer }
       example: 42
 
   parameters:
     Network:
+      example: mainnet
       name: network
       in: query
       description: |
-        Which Hyperliquid network's peer graph to read: `mainnet` (the
-        default) or `testnet`.
+        Which Hyperliquid network to read. Leave it out for mainnet. A testnet answer says `network: testnet` and
+        `chain: Testnet`.
 
-        **Testnet (beta).** Known gaps: the testnet graph is small (a few
-        dozen nodes, most of which report few or no children), there is no
-        session data yet, `blocks_behind` is approximate, and testnet resets
-        and upgrades often, so nodes age out rather than persist. Operator-run
-        nodes may be omitted.
-
-        A testnet row carries the scan-observable fields plus two that mainnet
-        rows do not fill the same way: `version` (the node's reported
-        **hardfork version**, e.g. `"1550"`; mainnet rows keep
-        `version: null`) and the same public geo/ASN profile as mainnet rows
-        (`cc`, `cc_confidence`, `cc_source`, `region`, `asn`, `org`; see
-        `/peers/facets` `geo_coverage`). No operator labels, no mempool or
-        auction signals.
-
-        A testnet response adds `"network": "testnet"` and states
-        `chain: Testnet`; a mainnet response is unchanged. Any other value, or
-        `testnet` while it is not served, is a `400` problem
-        (`invalid-filter-value` / `network-not-served`), never a
-        silently-mainnet answer.
+        On testnet most peers have no tier, `blocks_behind` is approximate, and there are no operator names, sentry labels,
+        mempool or auction data. The only labels are `tier0` and `unreachable`. `version` is published for many testnet
+        peers and for no mainnet peer.
       schema:
         type: string
         enum: [mainnet, testnet]
         default: mainnet
     Chain:
+      example: Mainnet
       name: chain
       in: query
-      description: |
-        `Mainnet` or `Testnet`. **Only `Mainnet` is served today** — the
-        producer serves one chain, fixed per deployment. A
-        `Testnet` request is an explicit `400` with type `chain-not-served`
-        rather than a silently-Mainnet answer, which would be the single most
-        dangerous wrong answer this API could give.
+      description: Old name of `network`; do not use it in new code. Only the chain already chosen by `network` is accepted, anything else is a `400` `chain-not-served`.
+      deprecated: true
       schema:
         type: string
         enum: [Mainnet, Testnet]
@@ -766,166 +1076,157 @@ components:
     Cc:
       name: cc
       in: query
-      description: |
-        ISO-3166-1 alpha-2 country codes, CSV (`null` selects peers with no
-        published country). Every published peer is enriched. A peer whose
-        label we doubt has `cc: null` and is not matched. Check
-        `cc_confidence` / `cc_source`.
+      description: Two-letter country codes (ISO 3166-1 alpha-2), separated by commas. `null` selects peers with no known country.
       schema: { type: string }
       example: "DE,NL"
     Country:
       name: country
       in: query
-      description: Alias of `cc` (same values, same semantics). Both given ⇒ one family, their union.
+      description: Another name for `cc`. If you send both, the two lists are joined.
       schema: { type: string }
       example: "JP"
     Region:
       name: region
       in: query
-      description: |
-        Cloud region label `provider:region` (e.g. `aws:ap-northeast-1`), CSV
-        (`null` selects peers with no region). Published only from a cloud
-        provider's own IP-range file. While
-        this generation carries no geo data (`/peers/facets` →
-        `region.available: false`) a `region` filter is a `400`
-        `filter-unavailable`, never an empty result set that reads as "no
-        peers there".
+      description: Cloud regions as `provider:region`, separated by commas. Only peers hosted at a large cloud provider have one (about a third); for everyone else use `cc`. `/peers/facets` lists the values.
       schema: { type: string }
       example: "aws:ap-northeast-1"
     Asn:
       name: asn
       in: query
-      description: |
-        Autonomous system, CSV, `AS…` form (a bare number is accepted and
-        normalised). Same `filter-unavailable` discipline as `region`.
+      description: Network owners as AS numbers, separated by commas. `AS24940` and `24940` both work. `/peers/facets` lists the values.
       schema: { type: string }
       example: "AS24940"
     Tier:
       name: tier
       in: query
-      description: |
-        EXACT tier match, CSV. `null` is a selectable member meaning "never
-        placed in the peer graph" — a client must never synthesise a tier.
-
-        Tier is the distance from the network's sentry nodes in the peer
-        graph. `tier: 0` means "this node is a sentry"; it is NOT a hop count
-        to a validator. A third-party explorer's "hops to
-        validator" is a different quantity and the two will legitimately differ.
-      schema: { type: string }
+      description: Exact tiers, separated by commas. Tier 0 is a sentry node, tier 1 is fed by a sentry, and so on. `null` selects peers whose place in the network is not known. For "up to tier N" use `max_tier`. A tier is not the number of hops to a validator.
+      schema:
+        type: string
+        pattern: '^([0-9]+|null)(,([0-9]+|null))*$'
       example: "1"
     MaxTier:
       name: max_tier
       in: query
-      description: Tier CEILING (inclusive). Not a synonym for `tier` — `max_tier=1` also returns tier 0.
+      description: 'Highest tier to include: `max_tier=1` returns tiers 0 and 1. Peers without a tier are left out.'
       schema: { type: integer, minimum: 0 }
       example: 2
     Role:
       name: role
       in: query
-      description: |
-        Role label, CSV. Sourced from third-party enrichment and explicitly "a
-        HINT, never truth"; the scan itself sets no role. Prefer `label` for
-        sentry selection.
+      description: Role hints, separated by commas. Mainnet peers have none today, so use `label` to find sentries.
       schema: { type: string }
-      example: "sentry"
+      example: "null"
     Label:
       name: label
       in: query
-      description: |
-        CSV over the published label set: `tier0`, `sentry`, `sentry:foundation`,
-        `sentry:operator`, `unreachable`. The set is an allowlist.
-        A client treats an unknown label as renderable-but-unstyled, never as an
-        error — the set may grow additively within v1.
-      schema: { type: string }
+      description: 'Labels, separated by commas: `tier0`, `sentry`, `sentry:foundation`, `sentry:operator`, `unreachable`.'
+      schema:
+        type: string
+        pattern: '^(tier0|sentry|sentry:foundation|sentry:operator|unreachable)(,(tier0|sentry|sentry:foundation|sentry:operator|unreachable))*$'
       example: "sentry:foundation"
     Connectable:
       name: connectable
       in: query
-      description: CSV over `yes`, `no`, `unknown`. See the `connectable` schema for what this actually measures.
-      schema: { type: string }
+      description: 'Whether the peer seems to have room for one more connection: `yes`, `no`, `unknown`, separated by commas. An estimate; see the `connectable` field.'
+      schema:
+        type: string
+        pattern: '^(yes|no|unknown)(,(yes|no|unknown))*$'
       example: "yes"
+    GraphMaxTier:
+      name: max_tier
+      in: query
+      description: Highest tier to include. Peers without a tier stay in unless you also send `show_unreached=false`.
+      schema: { type: integer, minimum: 0 }
+      example: 1
+    ShowUnreached:
+      name: show_unreached
+      in: query
+      description: '`false` leaves out peers whose `tier` is `null`.'
+      schema: { type: boolean, default: true }
+      example: false
+    HideUnreachable:
+      name: hide_unreachable
+      in: query
+      description: '`true` leaves out peers whose `state` is `unreachable`.'
+      schema: { type: boolean, default: false }
+      example: true
+    GraphCc:
+      name: cc
+      in: query
+      description: One two-letter country code in capitals. A list or small letters match nothing here.
+      schema: { type: string }
+      example: "JP"
+    GraphOperator:
+      name: operator
+      in: query
+      description: One operator name, exactly as in the `operator` field.
+      schema: { type: string }
+      example: "Example Operator"
+    GraphLabel:
+      name: label
+      in: query
+      description: 'One label: `tier0`, `sentry`, `sentry:foundation`, `sentry:operator` or `unreachable`.'
+      schema: { type: string }
+      example: "sentry:foundation"
     Accepting:
       name: accepting
       in: query
-      description: |
-        `true` is exactly `connectable=yes`; `false` is `connectable=no`. Neither
-        includes `unknown`. Offered because "not full" is how operators say it,
-        and mapping it here keeps the estimate caveat attached to one schema.
+      description: 'Shortcut: `true` is `connectable=yes`, `false` is `connectable=no`. Neither returns `unknown`.'
       schema: { type: boolean }
       example: true
     State:
       name: state
       in: query
-      description: |
-        CSV over `responsive`, `open`, `full`, `syncing`, `listening`,
-        `unreachable`, `unknown`. `responsive` = answered our scan; `open` =
-        accepting new inbound peers; `full` = not accepting new inbound peers
-        right now; `syncing` = catching up; `listening` = accepts inbound
-        connections, other details unknown; `unreachable` = not reachable;
-        `unknown` = never observed. For the estimated "has a free inbound
-        slot" use `accepting`.
-      schema: { type: string }
+      description: '`responsive` (the peer answers), `unreachable` (it does not), `unknown`, separated by commas.'
+      schema:
+        type: string
+        pattern: '^(responsive|unreachable|unknown)(,(responsive|unreachable|unknown))*$'
       example: "responsive"
     MaxBlocksBehind:
       name: max_blocks_behind
       in: query
-      description: |
-        Inclusive ceiling on `blocks_behind`. A peer with NO height reading is
-        EXCLUDED, because including it would silently rank an unmeasured peer
-        alongside a measured-healthy one.
+      description: Most blocks a peer may be behind the network. Peers without a known height are left out. A good filter for peers you want to sync from.
       schema: { type: integer, minimum: 0 }
       example: 5
     MinUptime:
       name: min_uptime
       in: query
-      description: |
-        Minimum `uptime`, 0..1. A peer with no uptime reading never passes —
-        unknown is not "up". `filter-unavailable` while the uptime facet is
-        unavailable.
+      description: Lowest `uptime`, from 0 to 1. Peers without an uptime value are left out. While `/peers/facets` shows `uptime` as not available, this is a `400` `filter-unavailable`.
       schema: { type: number, minimum: 0, maximum: 1 }
       example: 0.95
     MaxLatencyMs:
       name: max_latency_ms
       in: query
-      description: |
-        Ceiling on observed latency from `vantage`. **Not available** — always a
-        `400` `filter-unavailable`. Reserved.
+      description: 'Not available: always a `400` `filter-unavailable`. Measure latency from your own machine.'
+      deprecated: true
       schema: { type: integer, minimum: 0 }
       example: 80
     Vantage:
       name: vantage
       in: query
-      description: |
-        Anonymised measurement vantage for `max_latency_ms`, e.g. `eu`, `apac`,
-        `us`. Never a box name. Required when `max_latency_ms` is given.
+      description: 'Not available: always a `400` `filter-unavailable`.'
+      deprecated: true
       schema: { type: string }
       example: "eu"
     SeenWithin:
       name: seen_within
       in: query
-      description: |
-        Keep peers whose `last_seen` is within this duration. Accepts `5m`,
-        `1h`, `24h`, `7d`. The data is refreshed every few minutes, so a value
-        below `10m` selects on refresh timing rather than on peer health.
+      description: 'Only peers seen within this time: a number and `m`, `h` or `d`, such as `30m`, `24h` or `7d`. Use `10m` or more, because the data is refreshed every few minutes.'
       schema:
         type: string
         pattern: '^[0-9]+[mhd]$'
       example: "1h"
     Version:
+      example: '1634'
       name: version
       in: query
-      description: |
-        Version, CSV. `filter-unavailable` unless this deployment publishes
-        versions (see `/peers/facets`).
+      description: 'Reported node versions, separated by commas. Testnet only: on mainnet versions are not published and this is a `400` `filter-unavailable`.'
       schema: { type: string }
     ServesMempool:
       name: serves_mempool
       in: query
-      description: |
-        Serves the mempool, CSV of `true`, `false`, `null` (`null` = unknown).
-        Selects on `mempool` → `serves`. `filter-unavailable` when no mempool
-        data is available for this generation (see `/peers/facets`).
-        `true` selects peers whose serve was confirmed within the last 48 hours.
+      description: 'Whether the peer sends mempool transactions: `true`, `false`, `null` (not known), separated by commas. Most peers are `null`.'
       schema:
         type: string
         pattern: '^(true|false|null)(,(true|false|null))*$'
@@ -933,26 +1234,22 @@ components:
     Auction:
       name: auction
       in: query
-      description: |
-        Gossip read-priority auction status, CSV of `holds_slot`, `bidding`,
-        `bid_before`, `null` (`null` = never seen in the auction). Selects on
-        `auction.status`.
+      description: 'Status in Hyperliquid''s on-chain gossip priority auction: `holds_slot`, `bidding`, `bid_before`, `null` (never seen in it), separated by commas.'
       schema:
         type: string
         pattern: '^(holds_slot|bidding|bid_before|null)(,(holds_slot|bidding|bid_before|null))*$'
-      example: "holds_slot"
+      example: bidding
     Sort:
+      example: blocks_behind
       name: sort
       in: query
       description: |
-        `last_seen` (default: most recently seen first),
-        `tier` (ascending), `blocks_behind`, `out_deg`, `random`. An unknown value is a `400`: silently falling back would rank
-        the list by something the caller did not ask for.
+        `last_seen` (newest first), `tier`, `blocks_behind`, `out_deg` (each lowest first) or `random`. Peers without a value come
+        last. Peers with the same value are ordered by IP address, so without `random` every caller gets the same few peers at the
+        top.
 
-        `random` exists on purpose. If every client sorts by the same key, every
-        client picks the same head peers and the API becomes a centralising
-        force on the network it describes. `random` is seeded per key per data
-        generation so a client's page set is stable within a generation.
+        Use `random` to pick peers for a node. Each caller gets its own order. It stays the same from page to page, and until the
+        data is refreshed.
       schema:
         type: string
         enum: [tier, blocks_behind, out_deg, last_seen, random]
@@ -960,211 +1257,158 @@ components:
     Limit:
       name: limit
       in: query
-      description: |
-        Page size. Clamped into `[1, ceiling]`, never a 400 (a non-integer is).
-        The ceiling is tier-dependent and configured (50 anonymous, 500 keyed
-        by default). With `format=gossip_config` it is further capped at the
-        root cap (24 by default).
+      description: Rows per page. At most 50 without a key, 500 with one, and 24 with `format=gossip_config`. A higher number is lowered, not refused.
       schema: { type: integer, minimum: 1, default: 50 }
-      example: 100
+      example: 20
     Cursor:
+      example: SFMyNTY.example-cursor
       name: cursor
       in: query
-      description: |
-        Opaque, signed page cursor from `next_cursor` (valid 24 h). It is
-        bound to the data generation it was issued in and to the query; paging
-        across a generation boundary returns `400` `cursor-expired` rather than a
-        silently-mixed page, and reusing it with another filter or sort is
-        `400` `invalid-cursor`. For `sort=random` the cursor carries the
-        order's seed, so a client whose IP changes mid-listing keeps one
-        order.
+      description: The `next_cursor` of the page before, with the same filters and sort. Treat it as an opaque text. It works until the data is refreshed, then you get `cursor-expired`.
       schema: { type: string }
     Fields:
       name: fields
       in: query
-      description: |
-        CSV of peer field names to return. `id` is always included. An unknown
-        field name is a `400` — a typo that silently returned fewer fields would
-        surface as a null downstream.
+      description: Peer fields to return, separated by commas; `id` is always there. Names are the properties of the `Peer` schema. Keeps answers small.
       schema: { type: string }
       example: "id,tier,cc,connectable"
     Format:
+      example: gossip_config
       name: format
       in: query
       description: |
-        `json` (default) or `gossip_config`. `gossip_config` returns the override
-        file hl-node reads at start, built from the filtered result, with
-        content type
-        `application/json; profile="gossip-config"`.
+        `json` is the normal list. `gossip_config` returns a file for your own node: the matching peers as `root_node_ips`, in the
+        order of `sort`, at most 24. Send `connectable=yes`, `max_blocks_behind=5` and `sort=random` with it: without them the
+        file can list peers that seem full or are far behind, and it is the same for every caller.
 
-        🪤 `gossip_config` ignores `fields` and applies its own ordering and
-        size cap. It is a rendering of the result, not a projection of it.
+        `gossip_config` uses only peers with a known block height and ignores `fields` and `cursor`. If nothing matches you get a
+        `400` `empty-root-list`, because a node cannot start from an empty list.
       schema:
         type: string
         enum: [json, gossip_config]
         default: json
     TryNewPeers:
+      example: false
       name: try_new_peers
       in: query
-      description: |
-        `format=gossip_config` only: the emitted file's `try_new_peers`.
-        Default `true`, or `false` with `serves_mempool=true` (the node stays
-        on the listed peers). An explicit value always wins. `false` with a
-        one-entry list is the only evidenced
-        way to pin a node.
+      description: 'Only with `format=gossip_config`: the `try_new_peers` value in the file. `true` lets the node look for other peers too. Default `true`, or `false` with `serves_mempool=true`.'
       schema: { type: boolean }
     SplitClientBlocks:
+      example: true
       name: split_client_blocks
       in: query
-      description: |
-        `format=gossip_config` only: emit the node setting that requests the
-        transaction stream (`"split_client_blocks": true`). Defaults to `true`
-        with `serves_mempool=true`, otherwise `false`. An explicit value always
-        wins. When `false` the key is omitted from the file, never written as
-        `false`.
+      description: 'Only with `format=gossip_config`: `true` adds `split_client_blocks`, with which the node asks its peers for transactions before they are in a block. Default `false`, or `true` with `serves_mempool=true`.'
       schema: { type: boolean }
     IfNoneMatch:
+      example: '"sha256-dcd693cce2a3ab5e"'
       name: If-None-Match
       in: header
-      description: Conditional request. A matching validator yields `304` and costs no quota unit.
+      description: The `ETag` of your last answer, quotes included. You get a `304` without a body if nothing changed.
       schema: { type: string }
 
   schemas:
     Peer:
       type: object
-      description: |
-        One peer as published. Every field here is named by a positive allowlist
-        in the producer; nothing is projected by exclusion.
+      description: One node in the network. Every field is there unless you used `fields`; only `id` is then certain.
       required: [id]
       properties:
         id:
           type: string
           format: ipv4
-          description: The peer's IPv4. Stable identity; the graph is keyed on it.
+          description: The IPv4 address of the peer. It is also its identity.
           examples: ["192.0.2.10"]
         tier:
           type: [integer, "null"]
-          description: Distance from the network's sentry nodes in the peer graph; tier 0 = sentries. `null` = never placed; NOT tier 0.
+          description: 'Distance from the network''s sentry nodes: 0 is a sentry, 1 is fed by a sentry, and so on. `null` when its place is not known.'
           examples: [1]
         state:
           type: [string, "null"]
-          description: |
-            `responsive` | `open` | `full` | `syncing` | `listening` |
-            `unreachable` | `unknown`. Open enum: unknown strings render unstyled.
-            `responsive` = answered our scan (the common case); `open` =
-            accepting new inbound peers; `full` = not accepting new inbound peers
-            right now; `syncing` = catching up; `listening` = accepts inbound
-            connections, other details unknown; `unreachable` = not reachable;
-            `unknown` = never observed.
+          description: '`responsive`: the peer answers. `unreachable`: it does not. `unknown`: no information. More values may be added.'
           examples: ["responsive"]
         role:
           type: [string, "null"]
-          description: Third-party role hint. Free-form, open enum.
+          description: A role hint. `null` on every mainnet peer today.
         cc:
           type: [string, "null"]
-          description: |
-            ISO-3166-1 alpha-2 country. `null` when unknown OR when we doubt
-            the label. Read it with `cc_confidence` and `cc_source`.
+          description: Two-letter country code (ISO 3166-1 alpha-2). `null` when not known or when we doubt the label.
           examples: ["DE"]
         cc_confidence:
           type: [string, "null"]
           enum: [high, medium, low, null]
-          description: |
-            How confident the country label is: `high`, `medium` or `low`.
-            `null` when `cc` is `null`.
+          description: 'How sure the country is: `high`, `medium` or `low`. `null` without a country.'
         cc_source:
           type: [string, "null"]
           enum: [cloud-range, db, null]
-          description: |
-            Where `cc` came from. `db`: from an IP geolocation database;
-            `cloud-range`: from the provider's published IP ranges. `null` when
-            `cc` is `null`.
+          description: '`cloud-range`: from the address list a cloud provider publishes. `db`: from an IP database. `null` without a country.'
         region:
+          examples:
+          - aws:ap-northeast-1
           type: [string, "null"]
-          description: |
-            Cloud provider region `provider:region` (e.g. `aws:ap-northeast-1`),
-            for cloud-hosted peers. `null` for every other peer.
+          description: Cloud region as `provider:region`. `null` for peers outside the large clouds.
         asn:
           type: [string, "null"]
-          description: |
-            `AS…` token from public IP data, for every published peer. `null`
-            when no ASN is known for the IP.
+          description: AS number of the network the address belongs to. `null` when not known.
           examples: ["AS24940"]
         org:
+          examples:
+          - Example Hosting
           type: [string, "null"]
-          description: The AS name from the same database row as `asn`.
+          description: Name of that network, usually the hosting company.
         city:
           type: [string, "null"]
-          description: |
-            Present only when the producer serves city clusters (see
-            `NetworkMapGraph.cities`): the id of this peer's city cluster, or
-            `null` when the peer is placed by its cloud `region`, its country,
-            or not at all. Never a coordinate.
+          description: The `id` of the peer's city cluster (see `cities` on `/network-map/graph`), or `null`.
           examples: ["JP-tokyo"]
         operator:
           type: [string, "null"]
-          description: Hosting or operator label. Third-party or curated; not on-chain-verified.
+          description: Who runs the node, where that is public. Curated by hand, not proven on-chain. `null` for most peers.
         name:
+          examples:
+          - 'Foundation #13'
           type: [string, "null"]
-          description: |
-            Public display name. Foundation sentries render `Foundation #N`;
-            others carry an operator or curated moniker. `null` means nothing
-            public names this peer and the client should render the bare IP.
+          description: 'Public display name, such as `Foundation #13`. `null` for most peers; show the IP address then.'
         in_deg:
           type: integer
-          description: In-degree over the PUBLISHED edge set, recomputed after projection.
+          description: How many published peers feed this one.
         out_deg:
           type: integer
-          description: |
-            Out-degree over the PUBLISHED edge set.
+          description: How many published peers this one feeds.
         feeders:
           type: array
           items: { type: string, format: ipv4 }
-          description: Peers that feed this one, intersected with the published node set.
+          description: The addresses of the published peers that feed this one.
         latest_height:
           type: [integer, "null"]
-          description: Last observed block height.
+          description: Last known block height.
         blocks_behind:
           type: [integer, "null"]
-          description: |
-            Height delta against the network median tip. 🪤 A node that has
-            stopped advancing can still report a height; only advancement
-            clears a reading.
+          description: Blocks behind the middle (median) of the network. 0 or a small number is healthy; it can be a little below 0. `null` when the height is not known.
         live:
           type: [boolean, "null"]
-          description: Observed recently. `null` = no observation.
+          description: '`true` when the peer was up in the latest data. `null` when not known.'
         connectable:
           type: string
           enum: ["yes", "no", "unknown"]
           description: |
-            🪤 An ESTIMATE of whether the peer has room for another inbound
-            peer — not a guarantee, and it can be wrong in both directions.
-            `unknown` is not `no`.
+            Whether the peer seems to have room for one more connection. An estimate, based on the peer list the node itself
+            publishes: it can be wrong both ways, so try more than one peer. `unknown` is not `no`. Changes at most once an hour.
         labels:
           type: array
           items: { type: string }
-          description: Allowlisted public tags. Treat an unknown label as renderable, never as an error.
+          description: Any of `tier0`, `sentry`, `sentry:foundation`, `sentry:operator`, `unreachable`. More labels may be added.
         last_seen:
           type: [string, "null"]
           format: date-time
-          description: |
-            Last time our scan saw this peer answer. Granularity is the data
-            refresh interval (a few minutes).
+          description: When the peer was last seen, rounded down to 5 minutes.
         version:
+          examples:
+          - '1634'
           type: [string, "null"]
-          description: |
-            The peer's reported software version. **`null` unless the
-            deployment publishes versions. `/peers/facets` reports
-            `version.available`. On `network=testnet` (beta) this is the
-            node's reported hardfork version (e.g. `"1550"`); on mainnet it
-            stays `null`.
+          description: The version the node reports. Published on testnet only; always `null` on mainnet.
         uptime:
           type: [number, "null"]
           minimum: 0
           maximum: 1
-          description: |
-            Share of our checks the peer answered, over a trailing window.
-            `null` = too few checks to say — never zero.
+          description: Share of the time the peer was up, from 0 to 1, in coarse steps. `null` when there is no value; that is not zero.
         mempool:
           $ref: '#/components/schemas/MempoolSignal'
         auction:
@@ -1172,137 +1416,110 @@ components:
 
     MempoolSignal:
       type: object
-      description: |
-        Does this peer serve the mempool? `source` is `probe` (observed by
-        our network probing), or `null` when there is no verdict.
-        🔴 `serves: null` = unknown — NOT "no".
-        `serves: true` means a serve was confirmed within the last 48 hours
-        (`last_confirmed`). A peer last confirmed earlier reads `serves: null`
-        with `verdict: served_previously`: it is not counted as serving, and it
-        is not `false`.
-      required: [serves, last_checked, verdict, first_frame_ms, source, last_confirmed, last_attempted]
+      description: Does this peer send mempool transactions? Read `serves`. The other fields are always `null` and stay only so that older clients keep working.
+      required: [serves, verdict, last_confirmed, last_attempted, last_tx_seen]
       properties:
         serves:
           type: [boolean, "null"]
-          description: '`true` serves the mempool (confirmed within the last 48 hours), `false` does not, `null` unknown or served previously (see `verdict`).'
-        last_checked:
-          type: [string, "null"]
-          format: date-time
-          description: |
-            Kept for compatibility. Equals `last_confirmed` when the peer has a
-            confirmation (`serves` or `served_previously`); otherwise when the
-            verdict was last observed.
+          description: '`true`: seen sending mempool transactions in the last 7 days. `false`: it did not. `null`: not known, which is not "no". Changes at most once an hour.'
         verdict:
           type: [string, "null"]
-          description: |
-            An open machine token for the outcome (e.g. `serves`,
-            `served_previously`: a serve was confirmed, but not within the last
-            48 hours). Render an unknown token as plain text.
-          examples: ["serves"]
-        first_frame_ms:
-          type: [integer, "null"]
-          minimum: 0
-          description: Milliseconds to the first mempool message. `null` unless `serves` is true.
-        source:
-          type: [string, "null"]
-          enum: [probe, null]
-          description: |
-            `probe`: observed by our network probing. `null` when there is no
-            verdict.
+          deprecated: true
+          description: Always `null`.
+          examples:
+          - null
         last_confirmed:
           type: [string, "null"]
-          format: date-time
-          description: When a serve was last confirmed. `null` if never.
+          format: date
+          deprecated: true
+          description: Always `null`.
         last_attempted:
           type: [string, "null"]
-          format: date-time
-          description: |
-            When this peer's mempool was last checked, whatever the outcome.
-            `null` if never.
+          format: date
+          deprecated: true
+          description: Always `null`.
+        last_tx_seen:
+          type: [string, "null"]
+          format: date
+          deprecated: true
+          description: Always `null`.
 
     AuctionSignal:
       type: object
-      description: |
-        The peer's status in the on-chain gossip read-priority auction (public
-        chain data). `holds_slot` — its IP currently holds read-priority slot
-        `slot` (since `since`, the start of the round it won). `bidding` — bid
-        within the last 6 hours, holds no slot now. `bid_before` — bid or won
-        in the past, not within 6 hours. `null` — never seen in the auction.
-      required: [status, slot, since, last_bid_at]
+      description: The peer's status in Hyperliquid's gossip priority auction, from public chain data. A bid names an IP address; somebody else may have paid for it.
+      required: [status, slot, since, last_bid_at, label]
       properties:
         status:
+          description: '`holds_slot`: this address holds a won position now. `bidding`: named in a bid in the last 6 hours. `bid_before`: named in an older bid. `null`: never seen in the auction.'
           type: [string, "null"]
           enum: [holds_slot, bidding, bid_before, null]
         slot:
           type: [integer, "null"]
-          description: The held slot id (the lowest, if several). `null` unless `holds_slot`.
+          description: Number of the position it holds, the lowest if there are several. `null` unless `status` is `holds_slot`.
         since:
           type: [string, "null"]
           format: date-time
-          description: Start of the auction round in which the held slot was won. `null` unless `holds_slot`.
+          description: Start of the auction round it won. `null` unless `status` is `holds_slot`.
         last_bid_at:
           type: [string, "null"]
           format: date-time
-          description: The last bid (or win) seen from this IP.
+          description: Time of the last bid or win that named this address, by the hour.
+        label:
+          type: [string, "null"]
+          description: '`status` as text for people. Use `status` in code.'
+          example: "Named in a bid (last 6 h)"
 
     Envelope:
       type: object
-      description: The standing fields on every successful response.
-      required: [version, available, stale, chain]
+      description: Fields on every `200` answer of the `/peers` paths.
+      required: [version, available, stale, chain, generated_at, next_sweep_at, attribution]
       properties:
-        version: { type: string, const: v1 }
+        version:
+          type: string
+          const: v1
+          description: The version of this API, always `v1`. Not a node version.
         available:
           type: boolean
-          description: |
-            `false` = the producer could not build a graph. The payload is then
-            empty and that emptiness is NOT a finding about the network.
+          description: 'Always `true` in a `200`: without data the answer is a `503`. Kept so that older clients keep working.'
         stale:
           type: boolean
-          description: |
-            The served snapshot is older than the staleness bound. Check
-            `available` FIRST — a dark subsystem reports both as false.
-        chain: { type: string, enum: [Mainnet, Testnet] }
+          description: '`true`: the data is older than 30 minutes. Usable, with care.'
+        chain:
+          description: The network this answer is about.
+          type: string
+          enum: [Mainnet, Testnet]
         network:
           type: string
           enum: [testnet]
-          description: Present only on a `network=testnet` response.
+          description: Only on testnet answers.
         generated_at:
           type: [string, "null"]
           format: date-time
-          description: When the underlying data was generated.
+          description: When the data was made, rounded down to the hour.
         next_sweep_at:
           type: [string, "null"]
           format: date-time
-          description: |
-            When the data is next refreshed. Published so a client can
-            align its polling to the data instead of guessing — polling faster
-            returns identical bytes. A conditional request (`If-None-Match`)
-            answered `304` costs no quota, keyed or anonymous.
+          deprecated: true
+          description: Always `null`. Kept so that older clients keep working; use `Cache-Control` and `ETag` to decide when to ask again.
         attribution:
           type: [string, "null"]
-          description: |
-            Licence attribution for the geo/ASN data in this response:
-            "IP address data is powered by IPinfo (https://ipinfo.io), CC BY-SA
-            4.0" (IPinfo Lite). With city positions served, DB-IP's credit is
-            appended: "; IP Geolocation by DB-IP (https://db-ip.com), CC BY
-            4.0". Required by the data licences wherever the geo fields are
-            shown.
+          description: The credit you must show next to country, network or city data.
 
     PeerList:
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
-          required: [peers, count]
+          required: [peers, count, total, next_cursor]
           properties:
             count:
               type: integer
-              description: Peers in THIS page.
+              description: Peers on this page.
             total:
               type: [integer, "null"]
-              description: Peers matching the filter across all pages.
+              description: Peers that match the filter, on all pages.
             next_cursor:
               type: [string, "null"]
-              description: Pass as `cursor` for the next page. `null` = last page.
+              description: Send it back as `cursor` to get the next page. `null` on the last page.
             peers:
               type: array
               items: { $ref: '#/components/schemas/Peer' }
@@ -1314,7 +1531,7 @@ components:
           required: [peer]
           properties:
             peer:
-              description: The peer. `null` only while `available` is false.
+              description: The peer.
               oneOf:
                 - $ref: '#/components/schemas/Peer'
                 - type: "null"
@@ -1323,17 +1540,17 @@ components:
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
-          required: [facets]
+          required: [facets, total, geo_coverage]
           properties:
-            total: { type: integer }
+            total:
+              description: Peers that match the filters you sent.
+              type: integer
             facets:
+              description: One entry per filter, by parameter name.
               type: object
               additionalProperties: { $ref: '#/components/schemas/Facet' }
             geo_coverage:
-              description: |
-                How much of the published directory carries each geo field, and
-                at which `cc_confidence` (shares in 0..1), plus the database
-                edition. `null` when this deployment publishes no geo data.
+              description: How complete the country and network data is, as shares from 0 to 1.
               oneOf:
                 - type: "null"
                 - type: object
@@ -1347,20 +1564,18 @@ components:
                       additionalProperties: { type: number }
                     withheld_contradicted:
                       type: integer
-                      description: Peers whose country label was withheld because we doubt it.
+                      description: Peers whose country is left out because we doubt it.
                     source: { type: [string, "null"] }
                     db_version: { type: [string, "null"] }
 
     Facet:
+      description: The values of one filter.
       type: object
       required: [available, values]
       properties:
         available:
           type: boolean
-          description: |
-            `false` = the attribute behind this filter is not collected. An empty
-            `values` under `available: true` means it IS collected and nothing
-            currently matches. The two are different answers.
+          description: '`false`: not published now, and filtering on it is a `400`.'
         values:
           type: array
           items:
@@ -1369,20 +1584,19 @@ components:
             properties:
               value:
                 type: string
-                description: 'The literal filter value. `"null"` is the selectable absent-value member.'
-              count: { type: integer }
+                description: The value to send. `"null"` selects peers without one.
+              count:
+                description: Peers with this value.
+                type: integer
 
     GossipConfig:
       type: object
-      description: |
-        The hl-node gossip override file (`override_gossip_config.json`),
-        minimal form. hl-node reads it at start; the node cannot start with an
-        empty `root_node_ips`, which is why this API never emits one.
+      description: The gossip override file of a Hyperliquid node (`override_gossip_config.json`). The node reads it when it starts.
       required: [root_node_ips, try_new_peers, chain]
       properties:
         root_node_ips:
           type: array
-          description: Bootstrap peers, in the order the API ranked them.
+          description: The peers to start from, best first by your `sort`. Never empty.
           items:
             type: object
             required: [Ip]
@@ -1390,22 +1604,21 @@ components:
               Ip:
                 type: string
                 format: ipv4
-                description: '🪤 Capital `I`, lowercase `p`. The spelling is load-bearing.'
+                description: Spelt `Ip`, with a capital I. The node needs exactly this.
         try_new_peers:
           type: boolean
-          description: Whether the node may discover peers beyond this list.
+          description: '`true`: the node may also use peers that are not in the list.'
         split_client_blocks:
           type: boolean
           enum: [true]
-          description: |
-            Present (and `true`) only when the node should request the
-            transaction stream; see the `split_client_blocks` parameter.
-            Omitted otherwise.
+          description: '`true` when the node should ask for transactions before they are in a block. Left out otherwise.'
         chain:
+          description: The network the file is for.
           type: string
           enum: [Mainnet, Testnet]
 
     NetworkMapEdge:
+      description: 'One link: `from` feeds `to`.'
       type: object
       required: [from, to, span]
       properties:
@@ -1413,9 +1626,10 @@ components:
         to: { type: string, description: A published node id. }
         span:
           type: [integer, "null"]
-          description: "`tier(to) - tier(from)`; `null` if either end is unplaced."
+          description: Tier of `to` minus tier of `from`. `null` when one of them has no tier.
 
     NetworkMapTier:
+      description: How many peers are in one tier.
       type: object
       required: [tier, count]
       properties:
@@ -1423,185 +1637,283 @@ components:
         count: { type: integer }
 
     NetworkMapGraph:
+      description: The whole published network.
       type: object
-      required: [version, available, stale]
+      required: [version, available, stale, generated_at, operator_nodes, node_count, edge_count, tier_count, unreached, tiers, truncated, nodes, edges]
       properties:
-        version: { type: string }
-        available: { type: boolean }
-        stale: { type: boolean }
+        version:
+          description: The version of this API, always `v1`.
+          type: string
+        available:
+          description: 'Always `true` in a `200`: without data the answer is a `503`. Kept so that older clients keep working.'
+          type: boolean
+        stale:
+          description: '`true`: the data is older than 30 minutes.'
+          type: boolean
         network: { type: string, enum: [testnet], description: Present only on a `network=testnet` response. }
-        generated_at: { type: [string, "null"], format: date-time }
+        generated_at:
+          description: When the data was made, rounded down to the hour.
+          type:
+          - string
+          - "null"
+          format: date-time
         operator_nodes:
+          description: Reserved. `count` is `null`.
           type: object
+          required: [count]
           properties:
             count:
               type: [integer, "null"]
-              description: "`null` when the producer's own nodes are published as ordinary rows."
-        node_count: { type: integer }
-        edge_count: { type: integer }
-        tier_count: { type: integer }
-        unreached: { type: integer }
-        truncated: { type: boolean }
+              description: Always `null`.
+        node_count:
+          description: Peers after your filters.
+          type: integer
+        edge_count:
+          description: Links between those peers.
+          type: integer
+        tier_count:
+          description: Number of tiers in use.
+          type: integer
+        unreached:
+          description: Peers without a tier.
+          type: integer
+        truncated:
+          description: '`true` when the lists were shortened.'
+          type: boolean
         tiers:
+          description: Peers by tier, lowest tier first.
           type: array
           items: { $ref: '#/components/schemas/NetworkMapTier' }
         nodes:
+          description: The peers, with the same fields as on `/peers`.
           type: array
           items: { $ref: '#/components/schemas/Peer' }
         edges:
+          description: The links between those peers.
           type: array
           items: { $ref: '#/components/schemas/NetworkMapEdge' }
         attribution:
           type: [string, "null"]
-          description: |
-            Present only with `cities`: the credits for every geo source in
-            use, e.g. "IP address data is powered by IPinfo
-            (https://ipinfo.io), CC BY-SA 4.0; IP Geolocation by DB-IP
-            (https://db-ip.com), CC BY 4.0". Show it wherever the map is shown.
+          description: The credit you must show next to country, network or city data. There when `cities` is.
         cities:
           type: array
-          description: |
-            Present only when the producer serves city positions. Server-side
-            city clusters over the returned nodes, biggest first. The only
-            coordinates in the API: each is the city's own point, rounded.
+          description: The peers grouped by city, biggest first. Left out when city data is not served.
           items: { $ref: '#/components/schemas/CityCluster' }
 
     CityCluster:
+      description: The peers of one city together. The position is the city's own, rounded, never that of a peer.
       type: object
       required: [id, name, cc, lat, lon, peers, tiers]
       properties:
-        id: { type: string, description: "Stable cluster id, `<CC>-<city>` (state-qualified when a name repeats in a country).", examples: ["JP-tokyo"] }
+        id:
+          type: string
+          description: Stable id of the city, `<country>-<city>`, with the state in between where a name repeats.
+          examples: [JP-tokyo]
         name: { type: string, examples: ["Tokyo"] }
-        cc: { type: string, description: ISO-3166-1 alpha-2; always equals the `cc` of its peers. }
+        cc:
+          type: string
+          description: Two-letter country code.
         lat: { type: number, description: "Latitude of the city, rounded to 0.1°." }
         lon: { type: number, description: "Longitude of the city, rounded to 0.1°." }
-        peers: { type: integer, description: Peers in this cluster (after any filter). }
+        peers:
+          type: integer
+          description: Peers in this city, after your filters.
         tiers:
           type: object
-          description: 'Peers per published tier; key `"null"` = unreached.'
+          description: Peers by tier. The key `"null"` counts those without a tier.
           additionalProperties: { type: integer }
 
     NetworkMapSummary:
+      description: The counts of the published network, without peers and links.
       type: object
-      required: [version, available, stale]
+      required: [version, available, stale, generated_at, operator_nodes, node_count, edge_count, tier_count, unreached, tiers, connectable, serves_mempool, auction]
       properties:
-        version: { type: string }
-        available: { type: boolean }
-        stale: { type: boolean }
+        version:
+          description: The version of this API, always `v1`.
+          type: string
+        available:
+          description: 'Always `true` in a `200`: without data the answer is a `503`. Kept so that older clients keep working.'
+          type: boolean
+        stale:
+          description: '`true`: the data is older than 30 minutes.'
+          type: boolean
         network: { type: string, enum: [testnet], description: Present only on a `network=testnet` response. }
-        generated_at: { type: [string, "null"], format: date-time }
-        operator_nodes: { type: object }
-        node_count: { type: integer }
-        edge_count: { type: integer }
-        tier_count: { type: integer }
-        unreached: { type: integer }
+        generated_at:
+          description: When the data was made, rounded down to the hour.
+          type:
+          - string
+          - "null"
+          format: date-time
+        operator_nodes:
+          description: Reserved. `count` is `null`.
+          type: object
+          required: [count]
+          properties:
+            count:
+              description: Always `null`.
+              type:
+              - integer
+              - "null"
+        node_count:
+          description: Peers after your filters.
+          type: integer
+        edge_count:
+          description: Links between those peers.
+          type: integer
+        tier_count:
+          description: Number of tiers in use.
+          type: integer
+        unreached:
+          description: Peers without a tier.
+          type: integer
         tiers:
+          description: Peers by tier, lowest tier first.
           type: array
           items: { $ref: '#/components/schemas/NetworkMapTier' }
         connectable:
+          description: Peers by `connectable`.
           type: object
-          additionalProperties: { type: integer }
+          required: ["yes", "no", "unknown"]
+          properties:
+            "yes": { type: integer }
+            "no": { type: integer }
+            "unknown": { type: integer }
         serves_mempool:
+          description: Peers by `serves` (in `mempool`).
           type: object
-          additionalProperties: { type: integer }
+          required: ["true", "false", "null"]
+          properties:
+            "true": { type: integer }
+            "false": { type: integer }
+            "null": { type: integer }
         auction:
+          description: Peers by `auction.status`.
           type: object
-          additionalProperties: { type: integer }
+          required: ["holds_slot", "bidding", "bid_before", "null"]
+          properties:
+            "holds_slot": { type: integer }
+            "bidding": { type: integer }
+            "bid_before": { type: integer }
+            "null": { type: integer }
+        attribution:
+          type: [string, "null"]
+          description: The credit you must show next to country, network or city data. There when `cities` is.
+        cities:
+          type: array
+          description: The peers grouped by city, biggest first. Left out when city data is not served.
+          items: { $ref: '#/components/schemas/CityCluster' }
 
     Problem:
       type: object
-      description: |
-        RFC 9457 `application/problem+json`.
+      description: An error (RFC 9457). The last part of `type` is the stable error name; the table in the introduction says what to do for each.
       required: [type, title, status]
       properties:
         type:
           type: string
           format: uri
-          description: Stable, dereferenceable problem identifier.
+          description: A stable address that identifies the error. Compare it as text.
           examples: ["https://api.hypervisor.gg/problems/invalid-filter-value"]
-        title: { type: string }
-        status: { type: integer }
+        title:
+          description: The kind of error, in a few words.
+          type: string
+        status:
+          description: The HTTP status, repeated.
+          type: integer
         detail:
           type: string
-          description: Human-readable, specific to this occurrence. Never a stack trace.
-        instance: { type: string, format: uri-reference }
+          description: What was wrong with this request, for people.
+        instance:
+          description: Not used today.
+          type: string
+          format: "uri-reference"
         parameter:
           type: string
-          description: The query parameter at fault, when exactly one is.
+          description: The parameter to fix, when there is one.
         allowed:
           type: array
           items: { type: string }
-          description: The permitted values, when the fault is a closed-enum violation.
+          description: The values or parameter names that would be accepted, when there is a fixed set.
         signup_url:
           type: string
           format: uri
-          description: Present on `429`. Where to raise this limit.
+          description: 'On a `429` without a key: how to get higher limits.'
 
   responses:
     BadRequest:
-      description: |
-        A malformed or unsatisfiable request. Types: `invalid-filter-value`
-        (every closed-enum / number / duration violation), `invalid-parameter`,
-        `unknown-parameter`, `filter-unavailable` (the attribute is not
-        collected), `filter-removed`, `chain-not-served`, `cursor-expired`,
-        `invalid-cursor`, `invalid-ip`, and `empty-root-list`
-        (`format=gossip_config` with nothing to emit — an empty
-        `root_node_ips` would stop hl-node from starting).
+      description: Something in the request is wrong, or nothing can be made from it. Do not repeat it unchanged; the error table in the introduction says what to change.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
           examples:
-            invalidEnum:
+            badValue:
+              summary: A value that is not in the fixed set (`connectable=yess`)
               value:
-                type: "https://api.hypervisor.gg/problems/invalid-filter-value"
-                title: "Invalid filter value"
+                type: https://api.hypervisor.gg/problems/invalid-filter-value
+                title: Invalid filter value
                 status: 400
-                detail: "connectable: 'yess' is not a recognised value"
+                detail: 'connectable: ''yess'' is not a recognised value'
                 parameter: connectable
-                allowed: ["yes", "no", "unknown"]
+                allowed:
+                - "yes"
+                - "no"
+                - unknown
+            unknownParameter:
+              summary: A misspelt parameter (`contry=JP`; list shortened)
+              value:
+                type: https://api.hypervisor.gg/problems/unknown-parameter
+                title: Unknown query parameter
+                status: 400
+                detail: contry is not a parameter of this endpoint
+                parameter: contry
+                allowed:
+                - asn
+                - cc
+                - country
+                - tier
             filterUnavailable:
-              summary: The attribute is not collected — an empty list would have lied
+              summary: A filter whose data is not published now
               value:
-                type: "https://api.hypervisor.gg/problems/filter-unavailable"
-                title: "Filter not available"
+                type: https://api.hypervisor.gg/problems/filter-unavailable
+                title: Filter not available
                 status: 400
-                detail: "asn is not collected by this producer right now; see /peers/facets"
-                parameter: asn
-            chainNotServed:
+                detail: min_uptime is not collected by this producer right now; see /peers/facets
+                parameter: min_uptime
+            badAddress:
+              summary: Not an IPv4 address (`/peers/1.2.3`)
               value:
-                type: "https://api.hypervisor.gg/problems/chain-not-served"
-                title: "Chain not served"
+                type: https://api.hypervisor.gg/problems/invalid-ip
+                title: Invalid IPv4 address
                 status: 400
-                detail: "This deployment serves Mainnet only."
-                parameter: chain
-                allowed: [Mainnet]
+                detail: 1.2.3 is not a well-formed IPv4 address
+                parameter: ip
     Unauthorized:
-      description: A key was supplied and is invalid, revoked or expired. Omitting a key is NOT a 401.
+      description: The key you sent is not valid. Send no key to use the no-key limits.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
           examples:
             badKey:
+              summary: A wrong, old or revoked key
               value:
-                type: "https://api.hypervisor.gg/problems/invalid-api-key"
-                title: "Invalid API key"
+                type: https://api.hypervisor.gg/problems/invalid-api-key
+                title: Invalid API key
                 status: 401
-                detail: "The supplied bearer key is not recognised. Call without a key for anonymous access."
+                detail: The supplied key is not recognised. Call without a key for anonymous access.
     NotFound:
-      description: |
-        A well-formed IPv4 that is not in the published peer set.
+      description: The address is well formed but not in the directory.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
           examples:
             unknownPeer:
+              summary: An address we do not list
               value:
-                type: "https://api.hypervisor.gg/problems/peer-not-found"
-                title: "Peer not found"
+                type: https://api.hypervisor.gg/problems/peer-not-found
+                title: Peer not found
                 status: 404
-                detail: "198.51.100.254 is not in the published peer set."
+                detail: 198.51.100.254 is not in the published peer set.
     TooManyRequests:
-      description: Quota exhausted for this window.
+      description: Too many requests. Wait the seconds in `Retry-After`, then go on.
       headers:
         Retry-After: { $ref: '#/components/headers/RetryAfter' }
         RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
@@ -1612,25 +1924,26 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
           examples:
-            anonymousExhausted:
-              summary: The 429 that nudges toward an account
+            noKeyLimit:
+              summary: The limit without a key
               value:
-                type: "https://api.hypervisor.gg/problems/rate-limited"
-                title: "Rate limit exceeded"
+                type: https://api.hypervisor.gg/problems/rate-limited
+                title: Rate limit exceeded
                 status: 429
-                detail: "Anonymous callers get 20 requests/minute and 2000/day. A free API key raises this to 120/minute and 50000/day."
-                signup_url: "https://hypervisor.gg/docs/peer-api/authentication"
+                detail: Anonymous callers get 20 requests/minute and 2000/day. A free API key raises this to 10/second and 100000/month.
+                signup_url: https://hypervisor.gg/docs/peer-api/authentication
     Unavailable:
-      description: |
-        The build path raised. Reserved for a genuine producer fault — a graph
-        that merely cannot be built right now is a `200` with `available: false`.
+      description: No peer list right now, or only one older than 2 hours. Wait the seconds in `Retry-After`, then try again.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
           examples:
-            buildFailed:
+            notReady:
+              summary: A fault on our side
               value:
-                type: "https://api.hypervisor.gg/problems/producer-unavailable"
-                title: "Peer graph unavailable"
+                type: https://api.hypervisor.gg/problems/producer-unavailable
+                title: Peer graph unavailable
                 status: 503
-                detail: "The peer graph producer is not currently able to answer."
+                detail: The peer graph producer is not currently able to answer.

@@ -1,6 +1,6 @@
 # TypeScript client
 
-`hl-peers` **1.2.0** — a client for the Peer API at
+`hl-peers` **1.3.0** — a client for the Peer API at
 `https://api.hypervisor.gg` and an offline `override_gossip_config.json` file
 algebra, with zero runtime dependencies.
 
@@ -16,7 +16,9 @@ disagrees with it, the spec wins and this page is a bug. Background:
 ## Install and run
 
 ```bash
-# 🪤 The published surface is `dist/`, and a fresh clone has none. Build it once.
+npm install https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.0/hl-peers-1.3.0.tgz
+
+# or from a clone. 🪤 The published surface is `dist/`, and a fresh clone has none. Build it once.
 npm --prefix /path/to/hl-peers/typescript ci
 npm --prefix /path/to/hl-peers/typescript run build
 npm install file:/path/to/hl-peers/typescript
@@ -66,7 +68,7 @@ new PeerApiClient({
   maxRetryAfterMs: 60_000, // with retries on, above this a 429 raises instead of sleeping
   minPollIntervalMs: 60_000,
   cache,                   // EtagCache | null; default 64-entry in-memory LRU
-  userAgent, userAgentSuffix, // default user agent: hl-peers-ts/1.2.0
+  userAgent, userAgentSuffix, // default user agent: hl-peers-ts/1.3.0
   fetch, now, random, sleep,  // all injectable, for tests and runtimes
   env,                     // defaults to process.env where one exists
   network,                 // 'mainnet' | 'testnet' default for every call; unset sends nothing
@@ -164,9 +166,9 @@ for the traps each preset keeps visible.
 Decoded fields keep the wire's snake_case. Beyond the directory basics, each
 `Peer` carries `cc_confidence`, `cc_source`, `asn`, `org` (open strings),
 `uptime`, `feeders`, `city` (1.1.0: city-cluster id or `null`), `version` (the
-hardfork version on testnet, e.g. `'1550'`; always `null` on mainnet), and two typed objects: `mempool` (`serves`,
-`last_checked`, `verdict`, `first_frame_ms`, `source`) and `auction` (`status`,
-`slot`, `since`, `last_bid_at`). All-`null` means unknown; a key the server
+hardfork version on testnet, e.g. `'1550'`; always `null` on mainnet), and two typed objects: `mempool` (read
+`serves`; its other fields are always `null`) and `auction` (`status`, `slot`,
+`since`, `last_bid_at`, `label`). All-`null` means unknown; a key the server
 omits decodes to the all-`null` object; unknown top-level keys land in
 `extra`. `test/fields.test.ts` checks these sets against
 `spec/peer-api-v1.fields.json` at test time.

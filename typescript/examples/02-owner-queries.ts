@@ -57,7 +57,7 @@ export async function run(client: PeerApiClient): Promise<Record<string, unknown
 
   return {
     inDe: 'notModified' in de ? 0 : de.peers.length,
-    mempoolInDe: 'notModified' in q1 ? [] : q1.peers.map((p) => `${p.id}:${p.mempool.source ?? '?'}`),
+    mempoolInDe: 'notModified' in q1 ? [] : q1.peers.map((p) => `${p.id}:${String(p.mempool.serves)}`),
     notFullSg: 'notModified' in sg ? 0 : sg.total,
     tier1Total: 'notModified' in t1 ? 0 : t1.total,
     sentriesTotal: 'notModified' in s ? 0 : s.total,

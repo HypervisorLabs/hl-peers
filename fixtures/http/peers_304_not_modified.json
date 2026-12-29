@@ -6,13 +6,13 @@
     "path": "/peers",
     "query": {},
     "headers": {
-      "If-None-Match": "\"sha256-b0ebc439696d65e6\""
+      "If-None-Match": "\"sha256-97c5b8f587ef9521\""
     }
   },
   "response": {
     "status": 304,
     "headers": {
-      "ETag": "\"sha256-b0ebc439696d65e6\"",
+      "ETag": "\"sha256-97c5b8f587ef9521\"",
       "Cache-Control": "public, max-age=60, stale-while-revalidate=240",
       "API-Version": "1",
       "RateLimit-Limit": "20",

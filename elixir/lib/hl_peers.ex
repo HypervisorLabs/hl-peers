@@ -536,6 +536,10 @@ defmodule HlPeers do
   envelope's `chain`, else it is an `Invalid` error. 🔴 It is **never** defaulted
   to `Mainnet`: a `chain` that disagrees with the node's `--chain` stops the node from starting, and guessing is how that happens.
 
+  🔴 If the config (an existing file, or `opts[:chain]` for a new one) is for one
+  chain and the response or `opts[:chain]` names another, it is an `Invalid`
+  error on `chain` and nothing is written.
+
   `result.json` is always present even when nothing was written, so "render to
   stdout and let the operator place it" is a first-class path.
 
@@ -559,6 +563,7 @@ defmodule HlPeers do
            collect(client, query_or_peers, max_roots * overfetch, opts),
          {:ok, chain} <- resolve_chain(opts, envelope, path),
          {:ok, config} <- base_config(path, chain),
+         :ok <- check_chain(GossipConfig.chain(config), opts, envelope),
          config = apply_try_new_peers(config, opts),
          {:ok, merged, _merge_warnings} <-
            GossipConfig.merge_peers(config, peers, Keyword.put(opts, :max_roots, max_roots)),
@@ -574,7 +579,9 @@ defmodule HlPeers do
   def update_gossip_config!(client, query_or_peers, path \\ nil, opts \\ []),
     do: unwrap!(update_gossip_config(client, query_or_peers, path, opts))
 
-  defp collect(_client, peers, _max_items, _opts) when is_list(peers), do: {:ok, peers, nil}
+  # A list has no envelope of its own; the poller passes the one it came with.
+  defp collect(_client, peers, _max_items, opts) when is_list(peers),
+    do: {:ok, peers, Keyword.get(opts, :envelope)}
 
   defp collect(client, query, max_items, opts) do
     collect_pages(client, to_query(query), :start, [], max_items, opts)
@@ -628,6 +635,30 @@ defmodule HlPeers do
       true ->
         {:error, Error.invalid("chain", "no chain in opts and none in the response envelope")}
     end
+  end
+
+  # 🔴 §7(3a): roots of one chain never go into a config of the other.
+  defp check_chain(in_config, opts, envelope) do
+    asked = Keyword.get(opts, :chain)
+    target = in_config || asked
+
+    Enum.find_value(
+      [
+        {"the chain option is", asked},
+        {"the peers in the response are for", envelope && envelope.chain}
+      ],
+      :ok,
+      fn {source, stated} ->
+        if target && stated && stated != target do
+          {:error,
+           Error.invalid(
+             "chain",
+             "the config is for #{target} but #{source} #{stated}; refusing to put roots " <>
+               "of one chain into a config of the other"
+           )}
+        end
+      end
+    )
   end
 
   # `try_new_peers` is left exactly as it was unless the caller says otherwise.

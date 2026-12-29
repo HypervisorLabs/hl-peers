@@ -16,7 +16,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence
 
-from .errors import Unavailable
+from .errors import Invalid, Unavailable
 from .gossip import ConfigWarning, GossipConfig, PeerLike, SaveResult
 from .models import Envelope, PeerPage
 from .query import PeerQuery
@@ -76,6 +76,10 @@ def update_gossip_config(
     :class:`~hl_peers.errors.Unavailable` **before touching any file** (D-G).
     An unbuildable graph is not an empty peer set, and turning it into one would
     empty an operator's root list — the crash-loop shape.
+
+    🔴 If the config (an existing file, or ``chain`` for a new one) is for one
+    chain and the response or ``chain`` names another, this raises
+    :class:`~hl_peers.errors.Invalid` on ``chain`` and writes nothing.
     """
     envelope: Optional[Envelope] = None
     candidates: Sequence[PeerLike]
@@ -104,8 +108,6 @@ def update_gossip_config(
         config = GossipConfig.load(path)
     else:
         if resolved_chain is None:
-            from .errors import Invalid
-
             raise Invalid(
                 "chain",
                 "no chain given and none in the response envelope; refusing to default to "
@@ -113,6 +115,19 @@ def update_gossip_config(
                 "node from starting",
             )
         config = GossipConfig.new(resolved_chain, [])
+
+    # 🔴 §7(3a): roots of one chain never go into a config of the other.
+    target_chain = config.chain() or chain
+    for source, stated in (
+        ("the chain option is", chain),
+        ("the peers in the response are for", envelope.chain if envelope else None),
+    ):
+        if target_chain and stated and stated != target_chain:
+            raise Invalid(
+                "chain",
+                "the config is for %s but %s %s; refusing to put roots of one chain into a "
+                "config of the other" % (target_chain, source, stated),
+            )
 
     config.merge_peers(
         candidates,
@@ -126,6 +141,9 @@ def update_gossip_config(
     )
     if n_gossip_peers is not None:
         config.set_n_gossip_peers(n_gossip_peers)
+    if try_new_peers is not None:
+        # merge_peers leaves this key alone by design (§6.5), so apply it here.
+        config.set_try_new_peers(try_new_peers)
 
     warnings = config.validate()
     rendered = config.to_json()

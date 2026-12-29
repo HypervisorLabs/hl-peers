@@ -134,6 +134,31 @@ describe('hl-peers CLI', { skip: !hasPython ? 'python3 not available' : false },
     assert.equal(readFileSync(path, 'utf8'), MINIMAL);
   });
 
+  it('gossip update --stdout starts from the file at --path', () => {
+    const path = join(dir, 'stdout.json');
+    const before = JSON.stringify({
+      chain: 'Mainnet',
+      root_node_ips: [{ Ip: '203.0.113.9' }],
+      try_new_peers: false,
+    });
+    writeFileSync(path, before);
+    for (const more of [[], ['--n-gossip-peers', '20']]) {
+      const run = hlPeers([
+        'gossip', 'update', '--path', path, '--base-url', base,
+        '--cc', 'DE', '--mode', 'append', '--stdout', ...more,
+      ]);
+      assert.equal(run.code, 0, run.stderr);
+      const printed = JSON.parse(run.stdout) as {
+        root_node_ips: { Ip: string }[];
+        try_new_peers: boolean;
+      };
+      assert.equal(printed.root_node_ips[0]?.Ip, '203.0.113.9');
+      assert.ok(printed.root_node_ips.length > 1);
+      assert.equal(printed.try_new_peers, false);
+      assert.equal(readFileSync(path, 'utf8'), before);
+    }
+  });
+
   it('gossip update --stdout writes the config to stdout only', () => {
     const run = hlPeers([
       'gossip', 'update', '--base-url', base, '--cc', 'DE',

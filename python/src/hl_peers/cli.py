@@ -45,6 +45,7 @@ LOUD_WARNINGS = (
     "many_roots_gt_64",
     "truncated",
     "exclude_overrides_keep_existing",
+    "owner_not_preserved",
 )
 
 EXIT_OK = 0
@@ -406,12 +407,16 @@ def _cmd_gossip_root(args: argparse.Namespace, out: TextIO, err: TextIO, add: bo
 
 
 def _cmd_gossip_update(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if args.path is None and not args.stdout:
+        # it replaces the roots: never on a file that was not named
+        err.write("hl-peers gossip update: error: --path FILE or --stdout is required\n")
+        return EXIT_USAGE
     client = make_client(args)
     query = build_query(args)
     result = update_gossip_config(
         client,
         query,
-        None if args.stdout else args.path,
+        args.path,
         max_roots=args.max_roots,
         mode=args.mode,
         dedupe=not args.no_dedupe,
@@ -423,6 +428,7 @@ def _cmd_gossip_update(args: argparse.Namespace, out: TextIO, err: TextIO) -> in
         backup=args.backup,
         file_mode=args.file_mode,
         dry_run=args.dry_run,
+        no_write=args.stdout,
     )
     print_warnings(result.warnings, args, err)
     if args.stdout:
@@ -495,6 +501,15 @@ def main(
         else:
             err.write("error [%s]: %s\n" % (exc.kind, exc.message))
         return exit_code_for(exc)
+    except BrokenPipeError:  # whoever read the output has gone
+        raise
+    except (OSError, UnicodeDecodeError) as exc:  # the config file or its directory
+        if getattr(args, "json_errors", False):
+            body = {"kind": "Io", "message": str(exc), "parameter": None, "problem": None}
+            err.write(json.dumps(body, ensure_ascii=False) + "\n")
+        else:
+            err.write("error [Io]: %s\n" % exc)
+        return EXIT_CLIENT_ERROR
 
 
 if __name__ == "__main__":  # pragma: no cover

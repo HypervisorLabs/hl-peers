@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any, Dict, Optional
 
 import pytest
 
@@ -15,6 +17,7 @@ from hl_peers import (
     Unavailable,
     update_gossip_config,
 )
+from hl_peers.transport import HttpResponse
 
 
 # ---------------------------------------------------------------------------
@@ -198,3 +201,108 @@ def test_update_takes_file_mode_not_mode(tmp_path: Path) -> None:
     )
     assert result.written_path == path
     assert stat_module.S_IMODE(Path(path).stat().st_mode) == 0o640
+
+
+def test_update_writes_try_new_peers_into_a_new_file(tmp_path: Path) -> None:
+    path = str(tmp_path / "override_gossip_config.json")
+    update_gossip_config(
+        peers=["192.0.2.10"], path=path, chain="Mainnet", max_roots=1, try_new_peers=False
+    )
+    assert GossipConfig.load(path).try_new_peers() is False
+
+
+@pytest.mark.parametrize("before, after", [(True, False), (False, True)])
+def test_update_changes_try_new_peers_in_an_existing_file(
+    tmp_path: Path, before: bool, after: bool
+) -> None:
+    path = str(tmp_path / "override_gossip_config.json")
+    GossipConfig.new("Mainnet", ["203.0.113.9"]).set_try_new_peers(before).save(path)
+    result = update_gossip_config(peers=["192.0.2.10"], path=path, try_new_peers=after)
+    assert result.config.try_new_peers() is after
+    assert GossipConfig.load(path).try_new_peers() is after
+
+
+def test_update_leaves_try_new_peers_alone_when_it_is_not_given(tmp_path: Path) -> None:
+    path = str(tmp_path / "override_gossip_config.json")
+    GossipConfig.new("Mainnet", ["203.0.113.9"]).set_try_new_peers(False).save(path)
+    update_gossip_config(peers=["192.0.2.10"], path=path)
+    assert GossipConfig.load(path).try_new_peers() is False
+
+
+def test_update_reports_the_unverified_multi_root_pin_it_just_wrote() -> None:
+    result = update_gossip_config(
+        peers=["192.0.2.10", "192.0.2.11"], chain="Mainnet", try_new_peers=False
+    )
+    assert "try_new_peers_false_multi_root" in result.warning_codes
+
+
+# ---------------------------------------------------------------------------
+# roots of one chain never go into a config of the other
+# ---------------------------------------------------------------------------
+class ChainTransport(FixtureTransport):
+    """The fixtures, with the envelope's ``chain`` replaced."""
+
+    def __init__(self, chain: Optional[str]) -> None:
+        super().__init__()
+        self.chain = chain
+
+    def request(self, *args: Any, **kw: Any) -> HttpResponse:
+        response = super().request(*args, **kw)
+        body = dict(json.loads(response.body), chain=self.chain)
+        return HttpResponse(response.status, response.headers, json.dumps(body).encode())
+
+
+def chain_client(chain: Optional[str]) -> PeerApiClient:
+    return PeerApiClient("https://peers.test.invalid", transport=ChainTransport(chain), env={})
+
+
+@pytest.mark.parametrize("options", [{}, {"chain": "Testnet"}, {"dry_run": True}])
+def test_update_refuses_mainnet_peers_for_a_testnet_file(
+    tmp_path: Path, options: Dict[str, Any]
+) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    GossipConfig.new("Testnet", ["203.0.113.9"]).save(str(path))
+    before = path.read_bytes()
+    with pytest.raises(Invalid) as excinfo:
+        update_gossip_config(chain_client("Mainnet"), PeerQuery().cc("DE"), str(path), **options)
+    assert excinfo.value.parameter == "chain"
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_update_refuses_mainnet_peers_for_a_new_testnet_file(tmp_path: Path) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    with pytest.raises(Invalid) as excinfo:
+        update_gossip_config(
+            chain_client("Mainnet"), PeerQuery().cc("DE"), str(path), chain="Testnet"
+        )
+    assert excinfo.value.parameter == "chain"
+    assert not path.exists()
+
+
+def test_update_refuses_a_chain_option_that_disagrees_with_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    GossipConfig.new("Testnet", ["203.0.113.9"]).save(str(path))
+    before = path.read_bytes()
+    with pytest.raises(Invalid) as excinfo:
+        update_gossip_config(peers=["192.0.2.10"], path=str(path), chain="Mainnet")
+    assert excinfo.value.parameter == "chain"
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("stated", ["Testnet", None])
+def test_update_accepts_a_matching_or_unstated_chain(tmp_path: Path, stated: Optional[str]) -> None:
+    path = str(tmp_path / "override_gossip_config.json")
+    GossipConfig.new("Testnet", ["203.0.113.9"]).save(path)
+    update_gossip_config(chain_client(stated), PeerQuery().cc("DE"), path)
+    on_disk = GossipConfig.load(path)
+    assert on_disk.chain() == "Testnet"
+    assert on_disk.root_ips() == ["192.0.2.10", "192.0.2.11"]
+
+
+def test_update_still_works_on_a_file_that_names_no_chain(tmp_path: Path) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    path.write_text('{"root_node_ips": [{"Ip": "203.0.113.9"}]}\n', encoding="utf-8")
+    result = update_gossip_config(chain_client("Mainnet"), PeerQuery().cc("DE"), str(path))
+    assert result.config.chain() is None
+    assert "chain_absent" in result.warning_codes

@@ -64,7 +64,8 @@ pub struct MergeOpts {
     /// `merge_peers`, which leaves the existing chain alone.
     pub chain: Option<String>,
     /// `try_new_peers` for [`GossipConfig::from_peers`] (defaults to `true`
-    /// there). `merge_peers` leaves the existing value untouched.
+    /// there). `merge_peers` leaves the existing value untouched;
+    /// `update_gossip_config` sets it when it is given.
     pub try_new_peers: Option<bool>,
 }
 

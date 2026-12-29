@@ -669,7 +669,7 @@ defmodule HlPeers.CrossCheck.Harness do
 
   defp signals(peers) do
     Enum.map(peers, fn %Peer{} = peer ->
-      [peer.id, peer.mempool.serves, peer.mempool.source, peer.auction.status, peer.auction.slot]
+      [peer.id, peer.mempool.serves, peer.auction.status, peer.auction.slot, peer.auction.label]
     end)
   end
 

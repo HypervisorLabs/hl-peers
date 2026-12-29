@@ -365,13 +365,13 @@ async function runCommand(argv: string[]): Promise<number> {
         case 'update': {
           const client = makeClient(v);
           const opts = gossipOpts(v);
-          const target = v.stdout === true ? undefined : path;
+          const target = v.stdout === true ? str(v.path) : path;
           const nGossip = int(v['n-gossip-peers'], 'n-gossip-peers');
           // With --n-gossip-peers we build first, set the knob, then save, so
           // the value the operator chose is the one that reaches the file.
           const res = await updateGossipConfig(client, buildQuery(v, false), target, {
             ...opts,
-            ...(nGossip === undefined ? {} : { noWrite: true }),
+            ...(nGossip === undefined && v.stdout !== true ? {} : { noWrite: true }),
           });
           printWarnings(res.warnings, quiet);
           if (nGossip !== undefined) {

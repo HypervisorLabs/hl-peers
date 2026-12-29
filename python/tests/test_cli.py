@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ from typing import List
 import pytest
 
 from hl_peers import GossipConfig
+from hl_peers.cli import main
 
 pytest_plugins: List[str] = []
 
@@ -185,6 +187,34 @@ def test_loud_warnings_survive_quiet(tmp_path: Path) -> None:
     GossipConfig.new("Mainnet", roots).set_try_new_peers(True).save(str(path))
     result = run(["gossip", "validate", "--path", str(path), "--quiet"])
     assert "many_roots_gt_24" in result.stderr
+
+
+@pytest.mark.parametrize("flags", [[], ["--quiet"]])
+def test_a_lost_file_owner_is_reported_even_under_quiet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: List[str]
+) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    GossipConfig.new("Mainnet", ["192.0.2.10"]).save(str(path))
+    real_stat = os.stat
+
+    def owned_by_another(name, *args, **kw):  # type: ignore[no-untyped-def]
+        info = real_stat(name, *args, **kw)
+        if name != str(path):
+            return info
+        fields = list(info)
+        fields[4:6] = [12345, 12346]
+        return os.stat_result(fields)
+
+    def refuse(*args: object) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "stat", owned_by_another)
+    monkeypatch.setattr(os, "fchown", refuse)
+    out, err = io.StringIO(), io.StringIO()
+    code = main(["gossip", "add-root", "203.0.113.4", "--path", str(path), *flags], out, err)
+    assert code == 0
+    assert "203.0.113.4" in path.read_text(encoding="utf-8")
+    assert "warning: owner_not_preserved" in err.getvalue()
 
 
 @pytest.mark.parametrize(
@@ -381,3 +411,81 @@ def test_max_retries_defaults_to_zero_and_is_opt_in() -> None:
     assert cli.make_client(args).max_retries == 0
     args = cli.build_parser().parse_args(["query", "--max-retries", "3"])
     assert cli.make_client(args).max_retries == 3
+
+
+# ---------------------------------------------------------------------------
+# gossip update: which file, and what --stdout starts from
+# ---------------------------------------------------------------------------
+def test_gossip_update_stdout_starts_from_the_file_at_path(
+    mock_server: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    config = GossipConfig.new("Mainnet", ["203.0.113.9"])
+    config.set_try_new_peers(False)
+    config.set_n_gossip_peers(20)
+    config.save(str(path))
+    before = path.read_text(encoding="utf-8")
+    result = run(
+        ["gossip", "update", "--path", str(path), "--mode", "append", "--stdout", "--cc", "DE"],
+        mock_server,
+    )
+    assert result.returncode == 0, result.stderr
+    printed = json.loads(result.stdout)
+    assert [r["Ip"] for r in printed["root_node_ips"]] == [
+        "203.0.113.9",
+        "192.0.2.10",
+        "192.0.2.11",
+    ]
+    assert printed["try_new_peers"] is False
+    assert printed["n_gossip_peers"] == 20
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_gossip_update_without_a_target_is_a_usage_error(
+    mock_server: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = tmp_path / "override_gossip_config.json"
+    GossipConfig.new("Mainnet", ["203.0.113.9"]).save(str(path))
+    before = path.read_text(encoding="utf-8")
+    for extra in ([], ["--dry-run"]):
+        result = run(["gossip", "update", "--cc", "DE", *extra], mock_server)
+        assert result.returncode == 2
+        assert "--path" in result.stderr
+    assert path.read_text(encoding="utf-8") == before
+
+
+# ---------------------------------------------------------------------------
+# failures outside the library's own checks
+# ---------------------------------------------------------------------------
+def test_a_tier_that_is_no_number_is_a_client_error() -> None:
+    result = run(["query", "--tier", "one", "--json-errors"])
+    assert result.returncode == 1
+    error = json.loads(result.stderr)
+    assert (error["kind"], error["parameter"]) == ("Invalid", "tier")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
+def test_a_directory_that_cannot_be_written_is_a_reported_error(tmp_path: Path) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    GossipConfig.new("Mainnet", ["203.0.113.9"]).save(str(path))
+    before = path.read_text(encoding="utf-8")
+    tmp_path.chmod(0o555)
+    try:
+        args = ["gossip", "add-root", "192.0.2.10", "--path", str(path)]
+        result = run([*args, "--json-errors"])
+        plain = run(args)
+    finally:
+        tmp_path.chmod(0o755)
+    assert (result.returncode, plain.returncode) == (1, 1)
+    assert json.loads(result.stderr)["kind"] == "Io"
+    assert plain.stderr.startswith("error [Io]: ")
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_a_config_that_is_not_text_is_a_reported_error(tmp_path: Path) -> None:
+    path = tmp_path / "override_gossip_config.json"
+    path.write_bytes(b"\xff\xfe{}")
+    result = run(["gossip", "validate", "--path", str(path), "--json-errors"])
+    assert result.returncode == 1
+    assert json.loads(result.stderr)["kind"] == "Io"

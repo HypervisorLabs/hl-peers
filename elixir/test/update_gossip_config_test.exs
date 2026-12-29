@@ -122,4 +122,51 @@ defmodule HlPeers.UpdateGossipConfigTest do
     assert result.json != ""
     refute File.exists?(ctx.path)
   end
+
+  test "try_new_peers reaches a new file and an existing one", ctx do
+    File.write!(
+      ctx.path,
+      "Mainnet"
+      |> GossipConfig.new(["203.0.113.9"])
+      |> GossipConfig.set_try_new_peers(true)
+      |> GossipConfig.to_json()
+    )
+
+    {:ok, _} =
+      HlPeers.update_gossip_config(ctx.client, ["192.0.2.10"], ctx.path, try_new_peers: false)
+
+    assert File.read!(ctx.path) =~ ~s("try_new_peers": false)
+  end
+
+  test "never puts Mainnet peers into a Testnet config", ctx do
+    # the fixture behind this query states chain Mainnet
+    query = Query.new(cc: ["DE"])
+
+    assert {:error, %{kind: :invalid, parameter: "chain"}} =
+             HlPeers.update_gossip_config(ctx.client, query, ctx.path, chain: "Testnet")
+
+    refute File.exists?(ctx.path)
+
+    before = GossipConfig.to_json(GossipConfig.new("Testnet", ["203.0.113.9"]))
+    File.write!(ctx.path, before)
+
+    for {source, opts} <- [
+          {query, []},
+          {query, [chain: "Testnet"]},
+          {["192.0.2.10"], [chain: "Mainnet"]}
+        ] do
+      assert {:error, %{kind: :invalid, parameter: "chain"}} =
+               HlPeers.update_gossip_config(ctx.client, source, ctx.path, opts)
+
+      assert File.read!(ctx.path) == before
+    end
+
+    # the same chain, or none stated, still works
+    for opts <- [[chain: "Testnet"], []] do
+      assert {:ok, result} =
+               HlPeers.update_gossip_config(ctx.client, ["192.0.2.10"], ctx.path, opts)
+
+      assert GossipConfig.root_ips(result.config) == ["192.0.2.10"]
+    end
+  end
 end

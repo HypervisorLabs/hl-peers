@@ -29,15 +29,14 @@
     "version"
   ],
   "peer_mempool": [
-    "first_frame_ms",
     "last_attempted",
-    "last_checked",
     "last_confirmed",
+    "last_tx_seen",
     "serves",
-    "source",
     "verdict"
   ],
   "peer_auction": [
+    "label",
     "last_bid_at",
     "since",
     "slot",

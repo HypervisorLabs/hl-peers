@@ -310,7 +310,10 @@ export interface UpdateResult {
  * shape.
  *
  * 🔴 The `chain` for a fresh config comes from `opts.chain`, else the response
- * envelope, else it raises. It is never defaulted to `Mainnet`.
+ * envelope, else it raises. It is never defaulted to `Mainnet`. If the config
+ * (an existing file, or `opts.chain` for a new one) is for one chain and the
+ * response or `opts.chain` names another, this raises {@link InvalidError} on
+ * `chain` and writes nothing.
  */
 export async function updateGossipConfig(
   client: PeerApiClient,
@@ -355,10 +358,26 @@ export async function updateGossipConfig(
       );
     }
     config = GossipConfig.new(chain, []);
-    if (opts.tryNewPeers !== undefined) config.setTryNewPeers(opts.tryNewPeers);
+  }
+
+  // 🔴 §7(3a): roots of one chain never go into a config of the other.
+  const targetChain = config.chain() ?? opts.chain;
+  for (const [source, stated] of [
+    ['the chain option is', opts.chain],
+    ['the peers in the response are for', envelope?.chain],
+  ] as const) {
+    if (targetChain && stated && stated !== targetChain) {
+      throw new InvalidError(
+        'chain',
+        `the config is for ${targetChain} but ${source} ${stated}; refusing to put ` +
+          'roots of one chain into a config of the other',
+      );
+    }
   }
 
   config.mergePeers(peers, opts);
+  // mergePeers leaves this key alone by design (§6.5), so apply it here.
+  if (opts.tryNewPeers !== undefined) config.setTryNewPeers(opts.tryNewPeers);
   // §6.5: validate() already unions the pending merge warnings with the
   // state-derived ones, de-duplicated by code.
   const { warnings } = config.validate();

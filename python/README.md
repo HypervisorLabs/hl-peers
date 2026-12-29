@@ -29,12 +29,12 @@ The node's file is `$HOME/override_gossip_config.json`.
 ## Install
 
 ```bash
-pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers#subdirectory=python"
+pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers@v1.3.0#subdirectory=python"
 pip install -e python/                      # or from a checkout of this repo
 pip install -e "python/[httpx]"             # plus the async client
 ```
 
-The package is installed from the repository for now; a PyPI release will follow.
+The package is not on PyPI yet.
 
 Python ≥ 3.9. **Zero required runtime dependencies** — node runners' boxes often
 have a bare system Python, so the stdlib `urllib` path is first-class. The
@@ -169,8 +169,8 @@ sent; everything else goes to the server, whose `400` names the problem.
 ### Mempool and auction signals
 
 Every peer carries two typed objects, `peer.mempool`
-(`serves, last_checked, verdict, first_frame_ms, source`) and `peer.auction`
-(`status, slot, since, last_bid_at`). An all-`None` object means **unknown**:
+(read `serves`; its other fields are always `None`) and `peer.auction`
+(`status, slot, since, last_bid_at, label`). An all-`None` object means **unknown**:
 `mempool.serves is None` is *unknown*, which is not "does not serve".
 Timestamps are ISO-8601 strings, like every other timestamp on `Peer`.
 
@@ -183,7 +183,7 @@ client = PeerApiClient()
 # serves the mempool AND in Germany.
 # 🔴 peers with serves: None (unknown) are EXCLUDED by serves_mempool=true.
 for peer in client.list_peers(mempool_servers().cc("DE")):
-    print(peer.id, peer.mempool.verdict, peer.mempool.first_frame_ms, peer.mempool.source)
+    print(peer.id, peer.cc, peer.connectable, peer.mempool.serves)
 
 # the unknowns, asked for explicitly
 unknown = client.list_peers(PeerQuery().serves_mempool(None))
@@ -205,7 +205,7 @@ client = PeerApiClient()
 # 1. serves the mempool AND in Germany
 de_mempool = client.list_peers(mempool_servers().cc("DE"))
 
-# 2. peers with a free inbound slot, in Singapore
+# 2. peers with room for new peers, in Singapore
 sg_open = client.list_peers(not_full(cc="SG"))
 
 # 3. tier 1 — EXACT, not a ceiling
@@ -452,7 +452,11 @@ The write is atomic: a temp file **in the same directory**, fsynced, then
 renamed over the target (a rename across filesystems is not atomic), with the
 directory fsynced afterwards. An existing file's mode is preserved and never
 widened; a new file is `0600` unless `file_mode=` (CLI: `--file-mode`) says
-otherwise. 🪤 `file_mode` is permissions; `mode` is the merge strategy and
+otherwise. The owner and group of an existing file are kept too; where the
+system does not allow that, the file is still written and `owner_not_preserved`
+is warned: check that the node's user can still read it. `backup=True` copies
+the old file to `<path>.<UTC stamp>.bak`, or to `….1.bak`, `….2.bak` and so on
+when that name is taken. 🪤 `file_mode` is permissions; `mode` is the merge strategy and
 nothing else. Saving byte-identical content twice writes once —
 the second call is a no-op, with no mtime change and no `.bak`.
 
@@ -529,7 +533,8 @@ improve peering: dead entries in a long list slow every start. Pass `max_roots=2
 
 Warnings are a closed, stable set — `many_roots_gt_24`, `many_roots_gt_64`,
 `chain_absent`, `try_new_peers_false_multi_root`, `truncated`,
-`exclude_overrides_keep_existing` — and are never swallowed.
+`exclude_overrides_keep_existing`, `owner_not_preserved` — and are never
+swallowed.
 
 ---
 
@@ -726,7 +731,8 @@ hl-peers gossip update --stdout --cc DE > override_gossip_config.json
 Exit codes: `0` ok · `1` client/validation error · `2` usage · `3` rate limited ·
 `4` unauthorized · `5` not found · `6` unavailable/server/transport. Warnings go
 to stderr; `--quiet` may drop the informational ones but never the
-`>24 roots`, `>64 roots`, `truncated` or `exclude beats keep_existing` ones.
+`>24 roots`, `>64 roots`, `truncated`, `exclude beats keep_existing` or
+`owner not preserved` ones.
 After a successful write the CLI prints, to stderr:
 
 ```

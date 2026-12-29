@@ -4,7 +4,7 @@ Query the Hyperliquid **Peer API** at `https://api.hypervisor.gg` by filter —
 tier, sentry label, country, connectable, mempool service, gossip-auction
 standing — and turn the answer into an hl-node `override_gossip_config.json`,
 byte for byte identically to the TypeScript, Rust and Python clients in this
-repo. Version **1.2.0**.
+repo. Version **1.3.0**.
 
 Two namespaces, always separate:
 
@@ -23,12 +23,12 @@ From git, or as a path dependency:
 
 ```elixir
 # mix.exs
-{:hl_peers, github: "HypervisorLabs/hl-peers", sparse: "elixir"}
+{:hl_peers, github: "HypervisorLabs/hl-peers", tag: "v1.3.0", sparse: "elixir"}
 # or
 {:hl_peers, path: "../hl-peers/elixir"}
 ```
 
-A Hex release of `hl_peers` will follow.
+The package is not on Hex yet.
 
 Elixir ~> 1.15, OTP 26+. Deps: `jason ~> 1.4`, `req ~> 0.5`.
 
@@ -51,7 +51,7 @@ Configuration (`HlPeers.Client.new/1`): `:base_url`
 (`"https://api.hypervisor.gg"`), `:api_key`, `:timeout` (10 s per attempt),
 `:max_retries` (**0** — auto-retry is opt-in), `:max_retry_after` (60 s),
 `:min_poll_interval` (60 s), `:cache` (on, 64 entries, LRU), `:user_agent`
-(`hl-peers-elixir/1.2.0`), `:user_agent_suffix`, `:adapter`, `:clock_fun`,
+(`hl-peers-elixir/1.3.0`), `:user_agent_suffix`, `:adapter`, `:clock_fun`,
 `:base_path` (`""` — the API serves plain paths at the host root; set it only
 for a proxy that mounts the API under a prefix). `base_url` resolves explicit →
 `HL_PEER_API_BASE_URL` → `https://api.hypervisor.gg`; `api_key` resolves
@@ -132,17 +132,17 @@ Mempool and auction, the two signals every peer carries:
 # unknown peers — the unknowns, not the "no"s
 {:ok, page} = HlPeers.list_peers(client, Query.new(serves_mempool: [nil]))
 
-# peers holding a gossip read-priority slot, or bidding for one
+# peers holding a gossip read-priority auction seat, or bidding for one
 {:ok, page} = HlPeers.list_peers(client, Query.new(auction: ["holds_slot", "bidding"]))
 
 for peer <- page.peers do
-  {peer.id, peer.mempool.serves, peer.mempool.source, peer.auction.status, peer.auction.slot}
+  {peer.id, peer.mempool.serves, peer.auction.status, peer.auction.slot}
 end
 ```
 
-`peer.mempool` is a `%HlPeers.Peer.Mempool{serves, last_checked, verdict,
-first_frame_ms, source}` and `peer.auction` a `%HlPeers.Peer.Auction{status,
-slot, since, last_bid_at}` (timestamps as UTC `DateTime`). An all-`nil` struct
+`peer.mempool` is a `%HlPeers.Peer.Mempool{}` (read `serves`; its other fields are always
+`nil`) and `peer.auction` a `%HlPeers.Peer.Auction{status,
+slot, since, last_bid_at, label}` (timestamps as UTC `DateTime`). An all-`nil` struct
 means **unknown**, and `serves: nil` is never `false`. `Peer` also carries the
 geo fields `cc_confidence`, `cc_source`, `asn`, `org`, plus
 `uptime` and `feeders`; the envelope carries `attribution`, the geo-data

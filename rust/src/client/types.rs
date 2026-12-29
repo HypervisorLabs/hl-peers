@@ -296,27 +296,17 @@ where
 #[serde(default)]
 #[non_exhaustive]
 pub struct PeerMempool {
-    /// `true` = a serve confirmed within the last 48 hours, `false` = does
-    /// not, [`None`] = unknown, inconclusive or served previously (see
-    /// `verdict`).
+    /// `true` = seen sending mempool transactions in the last 7 days, `false` =
+    /// it did not, [`None`] = unknown. Changes at most once an hour.
     pub serves: Option<bool>,
-    /// Kept for compatibility: equals `last_confirmed` when the peer has a
-    /// confirmation, otherwise when the verdict was last observed (ISO-8601).
-    pub last_checked: Option<String>,
-    /// Short machine verdict, `^[a-z0-9_-]{1,32}$`, e.g. `serves` or
-    /// `served_previously` (a serve was confirmed, but not within the last
-    /// 48 hours). Open set.
+    /// Deprecated: always [`None`].
     pub verdict: Option<String>,
-    /// Milliseconds to the first mempool message, when measured.
-    pub first_frame_ms: Option<i64>,
-    /// `probe` (observed by our network probing), or `None` when there is
-    /// no verdict. Open set.
-    pub source: Option<String>,
-    /// When a serve was last confirmed (ISO-8601, as sent), or [`None`].
+    /// Deprecated: always [`None`].
     pub last_confirmed: Option<String>,
-    /// When the peer's mempool was last checked, any outcome (ISO-8601), or
-    /// [`None`].
+    /// Deprecated: always [`None`].
     pub last_attempted: Option<String>,
+    /// Deprecated: always [`None`].
+    pub last_tx_seen: Option<String>,
 }
 
 /// Standing in the on-chain gossip read-priority auction (§3.2).
@@ -336,6 +326,8 @@ pub struct PeerAuction {
     pub since: Option<String>,
     /// The most recent bid (ISO-8601, as sent).
     pub last_bid_at: Option<String>,
+    /// The status as display text.
+    pub label: Option<String>,
 }
 
 /// One peer as published (§3.2).

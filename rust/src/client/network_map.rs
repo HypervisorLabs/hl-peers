@@ -251,13 +251,12 @@ impl NetworkMapOpts {
     }
 }
 
-/// `operator_nodes` — the producer's own nodes.
+/// `operator_nodes` — reserved.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct OperatorNodes {
-    /// [`None`] when the producer publishes its own nodes as ordinary
-    /// rows.
+    /// Always [`None`] today.
     pub count: Option<i64>,
 }
 
@@ -326,7 +325,7 @@ pub struct NetworkMapGraph {
     /// When the data was generated.
     #[serde(default)]
     pub generated_at: Option<String>,
-    /// The producer's own nodes.
+    /// Reserved; its count is always [`None`] today.
     #[serde(default)]
     pub operator_nodes: OperatorNodes,
     /// Nodes in the graph.
@@ -384,7 +383,7 @@ pub struct NetworkMapSummary {
     /// When the data was generated.
     #[serde(default)]
     pub generated_at: Option<String>,
-    /// The producer's own nodes.
+    /// Reserved; its count is always [`None`] today.
     #[serde(default)]
     pub operator_nodes: OperatorNodes,
     /// Nodes in the graph.

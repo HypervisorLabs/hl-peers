@@ -70,6 +70,27 @@ defmodule HlPeers.PollerTest do
     assert GossipConfig.chain(config) == "Mainnet"
   end
 
+  test "never writes Mainnet peers into a file asked for Testnet", ctx do
+    dir = Path.join(System.tmp_dir!(), "hl_peers_poll_#{:erlang.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    path = Path.join(dir, "override_gossip_config.json")
+    test_pid = self()
+
+    {:ok, _poller} =
+      Poller.start_link(
+        client: ctx.client,
+        query: Query.new(cc: ["DE"]),
+        interval: 600_000,
+        gossip_path: path,
+        gossip_opts: [chain: "Testnet"],
+        on_error: &send(test_pid, {:poll_error, &1})
+      )
+
+    assert_receive {:poll_error, %{kind: :invalid, parameter: "chain"}}, 2_000
+    refute File.exists?(path)
+  end
+
   defp wait_for(fun, tries \\ 100) do
     cond do
       fun.() -> :ok

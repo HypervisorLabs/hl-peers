@@ -288,7 +288,7 @@ def map_envelope_payload(result: Any) -> Dict[str, Any]:
 
 def signals(peers: Any) -> List[List[Any]]:
     return [
-        [p.id, p.mempool.serves, p.mempool.source, p.auction.status, p.auction.slot] for p in peers
+        [p.id, p.mempool.serves, p.auction.status, p.auction.slot, p.auction.label] for p in peers
     ]
 
 

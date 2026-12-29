@@ -186,8 +186,11 @@ async fn one_peers_dossier() {
     assert_eq!(p.org.as_deref(), Some("Example Hosting"));
     assert_eq!(p.uptime, Some(0.97));
     assert_eq!(p.mempool.serves, Some(true));
-    assert_eq!(p.mempool.first_frame_ms, Some(412));
-    assert_eq!(p.mempool.source.as_deref(), Some("probe"));
+    assert_eq!(p.mempool.verdict, None);
+    assert_eq!(
+        p.auction.label.as_deref(),
+        Some("Holds slot 3 (since 2026-09-20 11:00 UTC)")
+    );
     assert_eq!(p.auction.status, Some(AuctionStatus::HoldsSlot));
     assert_eq!(p.auction.slot, Some(3));
     assert!(
@@ -877,7 +880,7 @@ fn the_1_0_defaults() {
         c.user_agent(),
         format!("hl-peers-rust/{}", env!("CARGO_PKG_VERSION"))
     );
-    assert_eq!(env!("CARGO_PKG_VERSION"), "1.2.0");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "1.3.0");
     // An explicit argument beats everything (the env var is not consulted
     // here, so this test never depends on the runner's environment).
     let c = Client::builder()
@@ -897,16 +900,12 @@ async fn owner_query_1_whole_mempool_servers_in_de() {
     let p = &page.peers[0];
     assert_eq!(p.id, "192.0.2.10");
     assert_eq!(p.mempool.serves, Some(true));
-    assert_eq!(p.mempool.verdict.as_deref(), Some("serves"));
-    assert_eq!(
-        p.mempool.last_checked.as_deref(),
-        Some("2026-09-21T02:30:00Z")
-    );
+    assert_eq!(p.mempool.last_confirmed, None);
     assert_eq!(p.auction.status, Some(AuctionStatus::HoldsSlot));
     assert_eq!(p.auction.since.as_deref(), Some("2026-09-20T11:00:00Z"));
     assert_eq!(
         p.auction.last_bid_at.as_deref(),
-        Some("2026-09-20T10:59:12Z")
+        Some("2026-09-20T11:00:00Z")
     );
 }
 
@@ -928,7 +927,7 @@ async fn auction_holds_slot_or_bidding() {
     let q =
         PeerQuery::new().auction([Some(AuctionStatus::HoldsSlot), Some(AuctionStatus::Bidding)]);
     let page = fixture_client().list_peers(&q).await.unwrap();
-    type Signal<'a> = (&'a str, Option<&'a str>, Option<i64>, Option<&'a str>);
+    type Signal<'a> = (&'a str, Option<&'a str>, Option<i64>, Option<bool>);
     let signals: Vec<Signal> = page
         .peers
         .iter()
@@ -937,15 +936,15 @@ async fn auction_holds_slot_or_bidding() {
                 p.id.as_str(),
                 p.auction.status.as_ref().map(|s| s.as_str()),
                 p.auction.slot,
-                p.mempool.source.as_deref(),
+                p.mempool.serves,
             )
         })
         .collect();
     assert_eq!(
         signals,
         vec![
-            ("192.0.2.10", Some("holds_slot"), Some(3), Some("probe")),
-            ("198.51.100.7", Some("bidding"), None, Some("probe")),
+            ("192.0.2.10", Some("holds_slot"), Some(3), Some(true)),
+            ("198.51.100.7", Some("bidding"), None, Some(true)),
         ]
     );
 }
@@ -1512,22 +1511,6 @@ async fn the_flood_429_is_rate_limited_too() {
     }
 }
 
-#[tokio::test]
-async fn mempool_verdicts_are_the_live_tokens() {
-    let r = fixture_client()
-        .list_peers(&PeerQuery::new())
-        .await
-        .unwrap();
-    let verdicts: Vec<Option<&str>> = r
-        .body
-        .peers
-        .iter()
-        .map(|p| p.mempool.verdict.as_deref())
-        .collect();
-    assert!(verdicts.contains(&Some("serves")));
-    assert!(verdicts.contains(&Some("connected_no_mempool")));
-}
-
 // -{66} network=testnet (beta), §10 D-U ---
 
 fn testnet_client(t: Arc<FixtureTransport>) -> Client {
@@ -1815,15 +1798,12 @@ async fn the_mainnet_golden_no_network_key_on_any_route() {
 }
 
 #[test]
-fn served_previously_decodes_with_both_timestamps() {
-    let p: hl_peers::PeerMempool = serde_json::from_str(
-        r#"{"serves":null,"last_checked":"2026-08-16T04:00:00Z","verdict":"served_previously","first_frame_ms":null,"source":"probe","last_confirmed":"2026-08-16T04:00:00Z","last_attempted":"2026-10-23T09:00:00Z"}"#,
-    )
-    .unwrap();
-    assert_eq!(p.serves, None);
-    assert_eq!(p.verdict.as_deref(), Some("served_previously"));
-    assert_eq!(p.last_confirmed.as_deref(), Some("2026-08-16T04:00:00Z"));
-    assert_eq!(p.last_attempted.as_deref(), Some("2026-10-23T09:00:00Z"));
+fn mempool_decodes_and_ignores_keys_it_does_not_know() {
+    let p: hl_peers::PeerMempool =
+        serde_json::from_str(r#"{"serves":false,"verdict":null,"a_new_key":1}"#).unwrap();
+    assert_eq!(p.serves, Some(false));
+    assert_eq!(p.verdict, None);
+    assert_eq!(p.last_tx_seen, None);
 }
 
 #[test]

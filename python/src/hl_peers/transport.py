@@ -8,10 +8,12 @@ replays ``fixtures/http`` without a socket.
 
 from __future__ import annotations
 
+import functools
+import http.client
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, Mapping, Protocol, Tuple, runtime_checkable
+from typing import Any, Dict, Iterable, Mapping, Protocol, Tuple, runtime_checkable
 
 from .errors import TransportError
 
@@ -51,8 +53,23 @@ class Transport(Protocol):
     ) -> HttpResponse: ...  # pragma: no cover - protocol
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The standard handler copies ``Authorization`` to the redirect target,
+    whatever host that is. Refusing leaves the 3xx as the response."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+@functools.cache
+def _opener() -> urllib.request.OpenerDirector:
+    # Built on first use, like urlopen's own, so it sees the proxy environment.
+    return urllib.request.build_opener(_NoRedirect)
+
+
 class UrllibTransport:
-    """The default, zero-dependency transport."""
+    """The default, zero-dependency transport. It follows no redirect: a 3xx
+    comes back as a status, which the client raises as an error."""
 
     def request(
         self,
@@ -63,7 +80,7 @@ class UrllibTransport:
     ) -> HttpResponse:
         request = urllib.request.Request(url, method=method, headers=dict(headers))
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with _opener().open(request, timeout=timeout) as response:
                 return HttpResponse(
                     status=int(response.status),
                     headers=normalize_headers(response.headers.items()),
@@ -84,7 +101,7 @@ class UrllibTransport:
             raise TransportError(
                 "%s %s failed: %s" % (method, _redact(url), exc.reason), cause=exc
             ) from exc
-        except OSError as exc:  # timeouts, resets
+        except (OSError, http.client.HTTPException) as exc:  # timeouts, resets, a body cut short
             raise TransportError(
                 "%s %s failed: %s" % (method, _redact(url), exc), cause=exc
             ) from exc

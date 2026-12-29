@@ -117,9 +117,11 @@ One closed taxonomy (`CLIENT_SPEC.md` §5.1), four mechanisms:
 alone would read as a server object; the taxonomy name in fixtures and in
 `tools/cross_check` is still `Server`.
 
-The six warning codes are literal strings and are **identical in all four**:
+The warning codes are literal strings. Six are **identical in all four**:
 `many_roots_gt_24`, `many_roots_gt_64`, `chain_absent`,
 `try_new_peers_false_multi_root`, `truncated`, `exclude_overrides_keep_existing`.
+A seventh, `owner_not_preserved`, comes from a `save` that keeps the file's owner
+and group; today that is Python's.
 
 ---
 

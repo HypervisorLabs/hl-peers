@@ -1,11 +1,11 @@
 # `hl-peers` — TypeScript client
 
-**1.2.0**, for the Hyperliquid Peer API at `https://api.hypervisor.gg` (plain
+**1.3.0**, for the Hyperliquid Peer API at `https://api.hypervisor.gg` (plain
 paths at the host root: `/peers`, `/peers/{ip}`, `/peers/facets`,
 `/network-map/graph`, `/network-map/summary`).
 
 Query the Hyperliquid peer directory — *"peers in DE that serve the mempool"*,
-*"every tier-1 peer with a free gossip slot"*, *"all sentries"* — and turn the
+*"every tier-1 peer with room for new peers"*, *"all sentries"* — and turn the
 answer into an `override_gossip_config.json` your node can boot from.
 
 - **Zero runtime dependencies.** Global `fetch` only.
@@ -18,16 +18,20 @@ answer into an `override_gossip_config.json` your node can boot from.
 
 ## Install
 
-From a local build of this repository (the published surface is `dist/`, and a
-fresh clone has none — build it once first):
+From the release (the package is not on npm yet):
+
+```bash
+npm install https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.0/hl-peers-1.3.0.tgz
+```
+
+From a clone, build it first (the published surface is `dist/`, and a fresh
+clone has none):
 
 ```bash
 npm --prefix /path/to/hl-peers/typescript ci
 npm --prefix /path/to/hl-peers/typescript run build
 npm install file:/path/to/hl-peers/typescript
 ```
-
-An npm release will follow.
 
 ## Quickstart
 
@@ -65,7 +69,7 @@ fails the build.
 import { mempoolServers, notFull, peerQuery, sentries, tier1 } from 'hl-peers';
 
 await client.listPeers(mempoolServers().cc(['DE']));   // 1. serves mempool AND in DE
-await client.listPeers(notFull({ cc: ['SG'] }));       // 2. has a free inbound slot
+await client.listPeers(notFull({ cc: ['SG'] }));       // 2. has room for new peers
 await client.listPeers(tier1());                       // 3. tier 1 — EXACT
 await client.listPeers(sentries());                    // 4. label=sentry, not tier=0
 
@@ -102,13 +106,10 @@ const facets = await client.facets(peerQuery().cc(['DE']).servesMempool([true]))
 | `sort('tier')`, `limit(50)`, `cursor(…)`, `fields([...])` | … | not sent to `facets()` |
 | `tryNewPeers(false)` | `try_new_peers` | only with the gossip-config helper |
 
-Each peer carries typed `mempool` (`serves`, `last_checked`, `verdict`,
-`first_frame_ms`, `source`) and `auction` (`status`, `slot`, `since`,
-`last_bid_at`) objects — all-`null` means *unknown*, and a peer from an older
+Each peer carries typed `mempool` (read `serves`; its other fields are always
+`null`) and `auction` (`status`, `slot`, `since`, `last_bid_at`, `label`) objects — all-`null` means *unknown*, and a peer from an older
 server that omits them decodes to the all-`null` object — plus the geo fields `cc_confidence`, `cc_source`, `asn`, `org`, and `uptime`, `feeders`,
-and `city` (the city-cluster id, or `null`; never a coordinate). `verdict` is an
-open token (e.g. `serves`), never validated — render an unknown one as plain
-text. `state` decodes as an open string; `listening` means the peer accepts
+and `city` (the city-cluster id, or `null`; never a coordinate). `state` decodes as an open string; `listening` means the peer accepts
 inbound connections, other details unknown.
 
 🪤 The traps these names exist to keep visible:

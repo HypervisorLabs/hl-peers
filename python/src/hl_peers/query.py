@@ -263,7 +263,10 @@ class PeerQuery:
         items: List[Optional[int]] = []
         for value in values:
             if isinstance(value, str):
-                items.extend(None if p == "null" else int(p) for p in value.split(","))
+                try:
+                    items.extend(None if p == "null" else int(p) for p in value.split(","))
+                except ValueError:
+                    raise Invalid("tier", "%r is not an integer or null" % value) from None
             elif isinstance(value, (list, tuple)):
                 items.extend(value)
             elif value is None or isinstance(value, int):

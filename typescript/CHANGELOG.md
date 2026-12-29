@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.3.0 — 2026-12-29
+
+- The `mempool` fields the API no longer sends are gone: `last_checked`,
+  `first_frame_ms` and `source`. Read `serves` instead. **Breaking if your code
+  names one of them.** `last_tx_seen` is new, but like `verdict`,
+  `last_confirmed` and `last_attempted` it is deprecated and always null.
+- `auction` gains `label`, the status as display text.
+- `updateGossipConfig({ tryNewPeers })` and `gossip update --try-new-peers` /
+  `--no-try-new-peers` now also change an existing file. They were applied to a
+  new file only.
+- `updateGossipConfig` and `gossip update` raise `Invalid` on `chain`, and write
+  nothing, when the peers are for another chain than the config: a Testnet file
+  could end up with Mainnet roots only.
+- `gossip update --path FILE --stdout` starts from that file, so the output keeps
+  what the file has besides the roots, and `--mode append` its roots. The path was
+  ignored.
 - Packaging only: publishable from CI by `release.yml` (`RELEASING.md`).
 
 ## 1.2.0 — 2026-11-18

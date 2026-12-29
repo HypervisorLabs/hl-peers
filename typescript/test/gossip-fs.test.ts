@@ -324,6 +324,53 @@ test('an explicit peer list skips the network entirely', async () => {
   assert.equal(res.envelope, null);
 });
 
+test('updateGossipConfig sets tryNewPeers in an existing file, only when given', async () => {
+  for (const [before, given, after] of [
+    [true, false, false],
+    [false, true, true],
+    [false, undefined, false],
+  ] as const) {
+    await withTmpAsync(async (_dir, path) => {
+      save(GossipConfig.new('Mainnet', ['203.0.113.9']).setTryNewPeers(before), path);
+      const opts = given === undefined ? {} : { tryNewPeers: given };
+      await updateGossipConfig(apiClient(), ['192.0.2.10'], path, opts);
+      assert.equal(load(path).tryNewPeers(), after);
+    });
+  }
+});
+
+test('🔴 updateGossipConfig never puts Mainnet peers into a Testnet config', async () => {
+  const isChainError = (err: unknown): boolean =>
+    err instanceof InvalidError && err.parameter === 'chain';
+  await withTmpAsync(async (_dir, path) => {
+    const query = peerQuery().cc(['DE']); // the fixture states chain Mainnet
+    // a new file
+    await assert.rejects(
+      updateGossipConfig(apiClient(), query, path, { chain: 'Testnet' }),
+      isChainError,
+    );
+    assert.equal(existsSync(path), false);
+
+    // an existing one
+    save(GossipConfig.new('Testnet', ['203.0.113.9']), path);
+    const before = readFileSync(path, 'utf8');
+    await assert.rejects(updateGossipConfig(apiClient(), query, path), isChainError);
+    await assert.rejects(
+      updateGossipConfig(apiClient(), query, path, { chain: 'Testnet' }),
+      isChainError,
+    );
+    await assert.rejects(
+      updateGossipConfig(apiClient(), ['192.0.2.10'], path, { chain: 'Mainnet' }),
+      isChainError,
+    );
+    assert.equal(readFileSync(path, 'utf8'), before);
+
+    // the same chain, or none stated, still works
+    const res = await updateGossipConfig(apiClient(), ['192.0.2.10'], path, { chain: 'Testnet' });
+    assert.deepEqual(res.config.rootIps(), ['192.0.2.10']);
+  });
+});
+
 
 // ---------------------------------------------------------------------------
 // 🔴 symlinks — CLIENT_SPEC §6.6

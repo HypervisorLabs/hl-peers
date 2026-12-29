@@ -33,10 +33,9 @@ def all_of_props(schema):
     return sorted(out)
 
 
-# Served by the live API but not (yet) in the upstream `NetworkMapSummary`
-# schema: the summary carries the same `cities` / `attribution` as the graph.
-# CLIENT_SPEC.md §10 D-S. Delete this when upstream's schema lists them.
-SUMMARY_SERVED_NOT_IN_SPEC = {"attribution", "cities"}
+# Older values the document no longer lists. The server still accepts them as a
+# filter (no peer matches today), so the clients keep them.
+STATES_KEPT = ["open", "full", "syncing", "listening"]
 
 
 def param_name(spec, p):
@@ -82,11 +81,11 @@ def build():
         "facets_params": qparams("/peers/facets"),
         "network_map_params": qparams("/network-map/graph"),
         "network_map_graph": props(sc["NetworkMapGraph"]),
-        "network_map_summary": sorted(set(props(sc["NetworkMapSummary"])) | SUMMARY_SERVED_NOT_IN_SPEC),
+        "network_map_summary": props(sc["NetworkMapSummary"]),
         "network_map_edge": props(sc["NetworkMapEdge"]),
         "network_map_city": props(sc["CityCluster"]),
         "enums": {
-            "state": state_enum(spec),
+            "state": [*state_enum(spec)[:1], *STATES_KEPT, *state_enum(spec)[1:]],
             "connectable": ["yes", "no", "unknown"],
             "serves_mempool": param_enum(spec, "ServesMempool"),
             "auction": param_enum(spec, "Auction"),

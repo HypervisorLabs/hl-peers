@@ -12,12 +12,19 @@
 
 Client libraries for the **Hyperliquid Peer API** (`https://api.hypervisor.gg`) in
 Elixir, TypeScript, Rust and Python — one contract, four languages, identical
-behaviour. **Version 1.2.0**, for the live v1 API.
+behaviour. **Version 1.3.0**, for the live v1 API.
 
 Query the peer graph by the things a node runner actually asks about — *tier-1
 peers*, *sentries*, *peers in DE that serve the mempool*, *who holds a gossip
-auction slot*, *not full in SG* — and turn the answer into a drop-in
+auction seat*, *peers in SG* — and turn the answer into a drop-in
 `override_gossip_config.json` for `hl-node`.
+
+**Published values today:** `serves` (in
+`mempool`) and `connectable` change at most once an hour; `null` and `unknown`
+mean "not known", never "no". `state` is `responsive` or `unreachable`.
+`last_seen` is rounded down to 5 minutes, and `generated_at` and the auction times
+to the hour. `next_sweep_at`, `operator_nodes.count` and the other `mempool` fields
+are always `null`.
 
 **See the network map:** [hypervisor.gg/network](https://hypervisor.gg/network) — the
 same peer graph these clients query, drawn live.
@@ -33,7 +40,7 @@ hl-peers gossip update --path ~/override_gossip_config.json \
 
 | | |
 |---|---|
-| packages | `hl_peers` (Hex), `hl-peers` (npm), `hl-peers` (crates.io), `hl-peers` (PyPI); install from this repository for now — registry packages will follow |
+| packages | `hl_peers` (Hex), `hl-peers` (npm), `hl-peers` (crates.io), `hl-peers` (PyPI); install from the `v1.3.0` tag for now; registry packages will follow |
 | the base URL | `https://api.hypervisor.gg` (the default; override with `HL_PEER_API_BASE_URL`) |
 | API paths | plain, at the host root: `/peers`, `/peers/{ip}`, `/peers/facets`, `/network-map/graph`, `/network-map/summary` — no `/api`, no `/v1` |
 | tests | fixtures + `tools/mock_server.py` only; the default test run never touches the network |
@@ -57,8 +64,8 @@ curl -s "$HL_PEER_API_BASE_URL/peers?cc=DE&serves_mempool=true" | head
 | path | what |
 |---|---|
 | `CLIENT_SPEC.md` | 🔴 **the normative contract.** Read this before writing a line |
-| `spec/` | the upstream public OpenAPI (copied and redacted, see `spec/SOURCE.md`), the generated field list, and the gossip-config JSON Schema |
-| `fixtures/` | the language-neutral conformance suite (38 HTTP incl. a gossip-config golden, 76 gossip cases) |
+| `spec/` | the upstream public OpenAPI (a copy, see `spec/SOURCE.md`), the generated field list, and the gossip-config JSON Schema |
+| `fixtures/` | the language-neutral conformance suite (44 HTTP incl. a gossip-config golden, 76 gossip cases) |
 | `tools/` | the stdlib mock server, the fixture generator and linter, the spec field-list generator, and `cross_check/` — the differential test that drives all four clients through one input set |
 | `docs/` | concepts, the gossip-config guide, and one page per language |
 | `elixir/` `typescript/` `rust/` `python/` | one client per language; see each directory's README |
@@ -67,15 +74,15 @@ curl -s "$HL_PEER_API_BASE_URL/peers?cc=DE&serves_mempool=true" | head
 
 ## Quickstart per language
 
-Install from a clone of [github.com/HypervisorLabs/hl-peers](https://github.com/HypervisorLabs/hl-peers).
+The packages are not on a registry yet, so install them from the release tag.
 Details in `docs/<lang>.md` and each directory's README.
 
 | language | directory | install | entry point | `hl-peers` CLI | `format=gossip_config` helper |
 |---|---|---|---|---|---|
-| Elixir | [`elixir/`](elixir/) | `{:hl_peers, path: "../elixir"}` | `HlPeers.Client`, `HlPeers.GossipConfig` | — | ✓ |
-| TypeScript | [`typescript/`](typescript/) | build, then `npm i file:../typescript` | `PeerApiClient`, `GossipConfig` | ✓ | ✓ |
-| Rust | [`rust/`](rust/) | `hl-peers = { path = "../rust" }` | `hl_peers::Client`, `::GossipConfig` | ✓ | ✓ |
-| Python | [`python/`](python/) | `pip install -e python/` | `hl_peers.Client`, `hl_peers.GossipConfig` | ✓ | ✓ |
+| Elixir | [`elixir/`](elixir/) | `{:hl_peers, github: "HypervisorLabs/hl-peers", tag: "v1.3.0", sparse: "elixir"}` | `HlPeers.Client`, `HlPeers.GossipConfig` | — | ✓ |
+| TypeScript | [`typescript/`](typescript/) | `npm i https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.0/hl-peers-1.3.0.tgz` | `PeerApiClient`, `GossipConfig` | ✓ | ✓ |
+| Rust | [`rust/`](rust/) | `hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers", tag = "v1.3.0" }` | `hl_peers::Client`, `::GossipConfig` | ✓ | ✓ |
+| Python | [`python/`](python/) | `pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers@v1.3.0#subdirectory=python"` | `hl_peers.Client`, `hl_peers.GossipConfig` | ✓ | ✓ |
 
 The shape is the same everywhere:
 
@@ -100,8 +107,8 @@ Named presets for the questions people actually ask: `tier1()`, `sentries()`,
 
 | filter | values | on the peer |
 |---|---|---|
-| `serves_mempool` | `true` (a serve confirmed within the last 48 hours), `false`, `null` (unknown or served previously — **not** "no") | `mempool: {serves, last_checked, verdict, first_frame_ms, source, last_confirmed, last_attempted}` (`source` = `probe`: observed by our network probing) |
-| `auction` | `holds_slot`, `bidding`, `bid_before`, `null` (never seen in the auction) | `auction: {status, slot, since, last_bid_at}` |
+| `serves_mempool` | `true` (seen sending mempool transactions in the last 7 days), `false`, `null` (unknown, **not** "no") | `mempool: {serves}` |
+| `auction` | `holds_slot`, `bidding`, `bid_before`, `null` (never seen in the auction) | `auction: {status, slot, since, last_bid_at, label}` |
 
 Both are closed enums (a typo is refused client-side). While the producer has no
 data for a family, the server answers `400 filter-unavailable` and the clients
@@ -110,8 +117,8 @@ raise `FilterUnavailable` — never an empty list. Both filters work on
 
 ### Peer states and city clusters
 
-- **`listening`** peer state (filterable): the peer accepts inbound connections;
-  its other details are unknown.
+- **Peer states:** `responsive` and `unreachable` are the values published today
+  (`listening` and the other enum members are kept for compatibility).
 - **City clusters**: where the producer serves city positions,
   `/network-map/graph` (and `/summary`) carry `cities` — `{id, name, cc, lat,
   lon, peers, tiers}`, the city's own point rounded to 0.1° — plus the combined
@@ -146,8 +153,7 @@ for p in page.peers:
     print(p.id, p.version, p.cc, p.org)
 ```
 
-🧪 **Beta, known gaps:** the testnet graph is small (a few dozen nodes, most of
-which report few or no children); there is no session data yet;
+🧪 **Beta, known gaps:** the testnet graph is smaller (a few hundred nodes); there is no session data yet;
 `blocks_behind` is approximate; operator-run nodes may be omitted; testnet is
 reset and upgraded often, so peers age out and a reset can leave the graph
 `available: false` for a while. A deployment that does not serve testnet answers
@@ -178,7 +184,7 @@ What differs is rate and page size, never truthfulness.
 
 **Do not poll faster than once a minute.** The data refreshes on its own schedule,
 so a faster poll returns identical bytes and spends quota. The response carries
-`next_sweep_at` (when the data is next refreshed) so you can align to it; clients ship a
+`next_sweep_at`, always `null` today (kept for compatibility); clients ship a
 `min_poll_interval` guard defaulting to 60 s; and a `304` from a conditional
 request costs no quota unit, so the built-in ETag cache makes polling free.
 

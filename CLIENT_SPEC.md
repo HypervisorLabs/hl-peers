@@ -1,7 +1,7 @@
 # CLIENT_SPEC — normative behaviour for every hl-peers client
 
-**Status:** normative. **Version:** 1.2.0 (adds `network`, §10 D-U), tracking the live API:
-`spec/peer-api-v1.openapi.yaml` (a redacted copy of the producer's public
+**Status:** normative. **Version:** 1.3.0, tracking the live API:
+`spec/peer-api-v1.openapi.yaml` (a copy of the producer's public
 document — see `spec/SOURCE.md`).
 
 This document is the contract *between the four clients*. Elixir, TypeScript,
@@ -79,7 +79,7 @@ and every error, next to `rate_limit`. A client **MUST NOT** fail on a different
 value — it is informational; a breaking change ships under `/v2` paths.
 
 The key is sent as `Authorization: Bearer <key>`. A key MUST NOT be logged, put in
-a query string, or included in an error message; redact it to `hlp_live_…` if a
+a query string, or included in an error message; redact it to `hlp_…` if a
 diagnostic must mention it.
 
 ---
@@ -211,8 +211,9 @@ Check `available` **before** `stale`: a dark subsystem reports both as false.
 an open, nullable string). Clients expose it on every result; absent ⇒ `null`, which
 means mainnet. A testnet body also states `chain: "Testnet"`.
 
-`next_sweep_at` is the data's own clock: when the data is next refreshed. Clients expose it and the polling helper
-uses it (§4.6).
+`next_sweep_at` is always `null` today (kept for compatibility). Clients expose it, and the
+polling helper uses it only when it is non-null (§4.6); otherwise it polls on its interval
+with `If-None-Match`.
 
 ### 3.2 Peer
 
@@ -224,16 +225,15 @@ Decode every field in the OpenAPI `Peer` schema into a typed struct, plus an
   client **MUST NOT** default it to 0, to -1, or to a sentinel integer. In languages
   with no null integer, use the language's option type.
 - `null` is always "not provided", never zero, never false.
-- `connectable` is **three-state and never folded**. `unknown` means *we never
-  observed this*; it is not `no`, not `false`. If a boolean convenience is offered
+- `connectable` is **three-state and never folded**. It is an estimate of whether the
+  peer has room for one more connection. `unknown` means *not known*; it is not `no`, not `false`. If a boolean convenience is offered
   it MUST be named for the positive confirmation only (`connectable?` ⇔ `== yes`)
   and documented as excluding `unknown`.
 - `state`, `role` and `labels[]` are **open** enums/sets. An unrecognised member is
   decoded as-is and rendered plain — never an error, never dropped. (The *filter*
-  `state` is closed client-side, §2.2; the *decoded* value is open.) Known states:
-  `responsive`, `open`, `full`, `syncing`, **`listening`** (accepts
-  inbound connections; its other details are unknown — typically `tier: null`),
-  `unreachable`, `unknown`.
+  `state` is closed client-side, §2.2; the *decoded* value is open.) Emitted today:
+  `responsive` and `unreachable`. `open`, `full`, `syncing`, `listening` and
+  `unknown` stay in the enum for compatibility and are not emitted.
 - **`city`** — nullable string: the id of the peer's city cluster
   (`<CC>-<city>`, e.g. `JP-tokyo`) when the producer serves city positions, else
   `null`. Never a coordinate. A server that omits the key decodes to `null`.
@@ -244,21 +244,17 @@ Decode every field in the OpenAPI `Peer` schema into a typed struct, plus an
   Documented, not asserted. Testnet rows carry the same geo/ASN fields as mainnet.
 - Geo: `cc_confidence` (`high`|`medium`|`low`|null), `cc_source`
   (`cloud-range`|`db`|null), `asn`, `org` — decode as open
-  strings (unknown members pass through). `uptime` is a nullable number,
+  strings (unknown members pass through). `uptime` is a nullable number (a daily figure),
   `feeders` a list of IPv4 strings (possibly empty).
-- 🔴 **`mempool`** — a typed sub-object `{serves: bool?, last_checked: datetime?,
-  verdict: string?, first_frame_ms: int?, source: string?, last_confirmed:
-  datetime?, last_attempted: datetime?}` (`source` ∈ `probe` |
-  null, open: `probe` = observed by the producer's network probing).
-  `serves: true` means a serve confirmed within the last 48 hours;
-  `last_confirmed` is when a serve was last confirmed, `last_attempted` when the
-  mempool was last checked (any outcome), and `last_checked` is kept for
-  compatibility (= `last_confirmed` when there is a confirmation).
-  `verdict` is an **open** machine token (e.g. `serves`, or `served_previously`
-  with `serves: null`: confirmed, but not within the last 48 hours) — decode as a plain
-  string, never validate it, render an unknown token as plain text.
-  `first_frame_ms` is the time to the first mempool message. **`auction`** — `{status: string?, slot: int?, since:
-  datetime?, last_bid_at: datetime?}` (`status` ∈ `holds_slot` | `bidding` |
+- 🔴 **`mempool`** — a typed sub-object `{serves: bool?, verdict: string?,
+  last_confirmed: datetime?, last_attempted: datetime?, last_tx_seen: datetime?}`.
+  Only `serves` carries data: `true` means the peer was seen sending mempool
+  transactions in the last 7 days, `false` that it did not, `null` that it is not
+  known. It changes at most once an hour. The other fields are deprecated and
+  always `null`; decode them, and never build on them.
+- 🔴 **`auction`** — `{status: string?, slot: int?, since:
+  datetime?, last_bid_at: datetime?, label: string?}`; `label` is the status as
+  display text (`status` ∈ `holds_slot` | `bidding` |
   `bid_before`, open). Every published peer carries both; an all-`null` object
   means **unknown**. `serves: null` is never `false`. A peer from an older server
   that omits the key decodes to the all-`null` object, never to an error.
@@ -399,7 +395,7 @@ OPTIONAL to *offer* but, if offered, MUST:
   `Invalid{parameter: "interval"}`, because the data refreshes on its own schedule
   and faster polling returns identical bytes and spends quota;
 - use the ETag cache (§4.5), so unchanged polls cost no quota unit;
-- prefer `next_sweep_at` when present: sleep until `next_sweep_at` plus a small
+- prefer `next_sweep_at` when non-null (it is `null` today): sleep until `next_sweep_at` plus a small
   jitter (5–15 s, randomised per client instance), falling back to `interval`.
 
 ---
@@ -732,6 +728,7 @@ asserted. The closed set:
 | `try_new_peers_false_multi_root` | `try_new_peers == false` and > 1 root |
 | `truncated` | `merge_peers`/`from_peers` dropped candidates at `max_roots` |
 | `exclude_overrides_keep_existing` | an IP was in both `exclude` and `keep_existing` |
+| `owner_not_preserved` | `save` could not keep the target's owner and group (§6.6; only from a client that keeps them) |
 
 🔴 **The codes are independent.** Each condition is evaluated on its own and every
 one that holds fires. A config with 25 roots **and** `try_new_peers: false` reports
@@ -834,7 +831,9 @@ Order of operations, normative:
    written, and a missing target renders as a diff against an empty file.
 5. If `opts.backup` (default **false**) and the target exists: copy it to
    `<path>.<UTC timestamp %Y%m%dT%H%M%SZ>.bak`, preserving mode. This is the only
-   place a clock is read; it is injectable for tests.
+   place a clock is read; it is injectable for tests. A client **SHOULD NOT**
+   overwrite a backup that already has that name (two saves in one second): it
+   takes `<path>.<timestamp>.1.bak`, then `.2.bak`, … (Python does this today).
 6. Write to a temporary file **in the same directory** (`.<basename>.<rand>.tmp`),
    `fsync` the file, close, then **atomically rename** over the target. `fsync` the
    containing directory afterwards where the platform supports it. A temp file in
@@ -842,7 +841,10 @@ Order of operations, normative:
 7. **Preserve the target's file mode** when it existed. For a new file, `0600`
    (this file names infrastructure the operator peers with; default-private is the
    right posture) unless `opts.file_mode` says otherwise. Never widen an existing
-   mode.
+   mode. A client **SHOULD** also keep the target's owner and group: a rename
+   gives the file to whoever ran the tool, and a `0600` file then stops being
+   readable for the node's user. Where the system refuses that, write anyway and
+   warn `owner_not_preserved` (Python does this today).
 
 🔴 **`file_mode`, not `mode`.** The permission-bits option is named **`file_mode`**
 (`fileMode` in TypeScript) in `save`, in `update_gossip_config`, and in the CLI
@@ -901,7 +903,13 @@ The one helper that joins the two namespaces. Exactly one round of work:
 3. `config` := `path` given and the file exists ⇒ `load(path)`; `path` given and
    absent ⇒ `new(chain, [])` (then step 4 must produce roots or it raises);
    no `path` ⇒ `new(chain, [])`.
-4. `merge_peers(peers, opts)` (§6.5).
+   **3a.** 🔴 Raise `Invalid{parameter: "chain"}`, before anything is written, when
+   `config`'s chain differs from `opts.chain` or from the response envelope's
+   `chain`. Roots of one chain never go into a config of the other. A chain that
+   the file, the options or the envelope does not state is not compared.
+4. `merge_peers(peers, opts)` (§6.5). If `opts` gives `try_new_peers`, set it on
+   `config` too, for a new file and an existing one: the merge itself leaves it
+   alone. If `opts` does not give it, it stays as it was.
 5. `validate()`; collect warnings.
 6. If `path` and not `opts.no_write`: `save(path, opts)`.
 
@@ -967,13 +975,16 @@ Global: --base-url URL  --api-key KEY  --timeout SECS  --max-retries N
 - `--dry-run` prints the unified diff to stdout and exits **0** if there is no
   change, **0** with the diff if there is one; it never writes.
 - `--stdout` prints the rendered JSON instead of writing, so
-  `hl-peers gossip update --stdout > override_gossip_config.json` works.
+  `hl-peers gossip update --stdout > override_gossip_config.json` works. With
+  `--path` too, the file there is loaded and merged as for a write (so do not
+  redirect onto that same file: the shell empties it first).
 - Exit codes: `0` ok · `1` a client/validation error (`Invalid`, `BadRequest`,
   `FilterUnavailable`) · `2` usage · `3` `RateLimited` · `4` `Unauthorized` ·
   `5` `NotFound` · `6` `Unavailable`/`Server`/`Transport`.
 - Warnings go to **stderr**, always, even under `--quiet`… except `--quiet` may
-  suppress the informational ones; the `>24 roots`, `>64 roots`, `truncated` and
-  `exclude beat keep_existing` warnings are **never** suppressed.
+  suppress the informational ones; the `>24 roots`, `>64 roots`, `truncated`,
+  `exclude beat keep_existing` and `owner not preserved` warnings are **never**
+  suppressed.
 - 🔴 The CLI **never** restarts a node and has no `--restart` / `--apply` flag.
   After a successful write it prints, to stderr:
   `wrote <path>. The node reads this file when it starts — the change takes effect on the node's next start, which is yours to schedule.`
@@ -1081,18 +1092,13 @@ decision; none is a change to the upstream spec.
 - **D-Q — retries off by default.** §5.2's policy applies once enabled.
 - **D-R — `list_peers` refuses `format=gossip_config`**; the typed helper of
   §4.7 is the way in, and is required in all four clients.
-- **D-S — the summary carries `cities` / `attribution` the upstream schema omits.** The live `/network-map/summary` returns the same `cities` and
-  `attribution` keys as the graph; upstream's `NetworkMapSummary` schema does not
-  list them. **Resolution:** clients decode them on the summary exactly as on the
-  graph (optional, absent ⇒ null). `tools/gen_spec_fields.py` adds them to the
-  summary field set with a note.
-- **D-T — the producer's own nodes are ordinary rows.** The public API
-  publishes what a scan of the public gossip network returns, the producer's own
-  relays and nodes included, as other peers list them (`operator_nodes.count:
-  null`). **Resolution:** clients add no filtering of their own,
-  never special-case an IP, and treat `operator_nodes.count` as an informational
-  nullable integer (a non-null count means the producer is running a count-only
-  projection instead).
+- **D-S — the summary carries `cities` / `attribution`.** The same keys as on the
+  graph. **Resolution:** clients decode them on the summary exactly as on the
+  graph (optional, absent ⇒ null).
+- **D-T — `operator_nodes` is reserved.** `operator_nodes.count` is always
+  `null`. **Resolution:** clients add
+  no filtering of their own, never special-case an IP, and decode
+  `operator_nodes.count` as an informational nullable integer.
 - **D-U — `network` (testnet, beta).** The API added an optional `network`
   parameter (`mainnet` default | `testnet`) on all five routes.
   **Resolution:** a closed enum, lower-case, case-sensitive client-side (the

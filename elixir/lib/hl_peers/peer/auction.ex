@@ -6,7 +6,8 @@ defmodule HlPeers.Peer.Auction do
   * `status` — `"holds_slot"`, `"bidding"`, `"bid_before"` (an open string);
     `nil` means **never seen in the auction**;
   * `slot`, `since` — set only for `holds_slot`;
-  * `last_bid_at` — the last bid, a UTC `DateTime`.
+  * `last_bid_at` — the last bid, a UTC `DateTime`;
+  * `label` — the status as display text.
 
   An all-`nil` struct means unknown, and is what a peer from an older server
   that omits the key decodes to. Unknown keys inside the object are ignored.
@@ -16,12 +17,13 @@ defmodule HlPeers.Peer.Auction do
           status: String.t() | nil,
           slot: integer() | nil,
           since: DateTime.t() | nil,
-          last_bid_at: DateTime.t() | nil
+          last_bid_at: DateTime.t() | nil,
+          label: String.t() | nil
         }
 
-  defstruct [:status, :slot, :since, :last_bid_at]
+  defstruct [:status, :slot, :since, :last_bid_at, :label]
 
-  @known ~w(last_bid_at since slot status)
+  @known ~w(label last_bid_at since slot status)
 
   @doc "The wire keys this struct models."
   @spec known_fields() :: [String.t()]
@@ -39,7 +41,8 @@ defmodule HlPeers.Peer.Auction do
       status: map["status"],
       slot: map["slot"],
       since: HlPeers.Peer.timestamp(map["since"]),
-      last_bid_at: HlPeers.Peer.timestamp(map["last_bid_at"])
+      last_bid_at: HlPeers.Peer.timestamp(map["last_bid_at"]),
+      label: map["label"]
     }
   end
 

@@ -144,7 +144,7 @@ defmodule HlPeers.Poller do
            state.client,
            page.peers,
            state.gossip_path,
-           Keyword.put_new(state.gossip_opts, :chain, page.envelope.chain)
+           Keyword.put(state.gossip_opts, :envelope, page.envelope)
          ) do
       {:ok, result} ->
         if result.changed do

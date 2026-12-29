@@ -1,12 +1,43 @@
 # Changelog
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-versions follow [SemVer](https://semver.org/). Per-package entries are in
+versions follow [SemVer](https://semver.org/), except that a field the API itself
+no longer sends may leave the types in a minor version. Per-package entries are in
 `elixir/CHANGELOG.md`, `typescript/CHANGELOG.md`, `rust/CHANGELOG.md` and
 `python/CHANGELOG.md`.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-29 — Fixes to `gossip update`, and today's API fields
+
+All four packages move to 1.3.0. If you use `gossip update` or
+`update_gossip_config`, please update.
+
+Fixed:
+
+- **A node meant to stay on fixed peers could keep looking for new ones.**
+  `try_new_peers` was ignored when a config was updated (Python and Rust on every
+  file, TypeScript on an existing file). Rust also ignored `n_gossip_peers`.
+- **A Testnet config could be filled with Mainnet peers.** All four clients now
+  refuse peers of another chain than the config, and write nothing.
+- **The API key could follow a redirect to another host** (Python). Redirects are
+  no longer followed.
+- A badly formed API key is refused and never quoted in an error (all four clients).
+- `gossip update --path FILE --stdout` starts from that file instead of ignoring
+  it. Without `--path` or `--stdout` it is a usage error (Python and Rust).
+- Python: a saved config keeps its owner and group, two backups in one second
+  are both kept, and a cut-off answer or an unreadable file is a proper error.
+
+Changed:
+
+- `mempool` follows the API of today: read `serves` (`true`: seen sending mempool
+  transactions in the last 7 days). `last_checked`, `first_frame_ms` and `source`
+  are gone from the types, because the API no longer sends them. **Breaking if
+  your code names one of them.** The other fields are always null.
+- `auction` gains `label`, the status as display text.
+- The OpenAPI copy, the fixtures and the docs match the API of 2026-12-29.
+- Elixir: the lock file moves to `mint` and `hpax` versions with their published
+  security fixes.
 - Release automation: `.github/workflows/release.yml` publishes all four packages
   from CI on a `v*` tag, only when the `HL_PEERS_PUBLISH` repository variable
   and that registry's credential are present (`RELEASING.md`). The TypeScript
