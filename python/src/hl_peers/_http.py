@@ -70,7 +70,7 @@ __all__ = [
 ]
 
 #: The library version, sent in the default ``User-Agent``.
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 USER_AGENT = "hl-peers-python/%s" % VERSION
 
 #: The public API host (CLIENT_SPEC §1). Resolution order, evaluated once at

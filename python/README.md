@@ -29,7 +29,7 @@ The node's file is `$HOME/override_gossip_config.json`.
 ## Install
 
 ```bash
-pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers@v1.3.0#subdirectory=python"
+pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers@v1.3.1#subdirectory=python"
 pip install -e python/                      # or from a checkout of this repo
 pip install -e "python/[httpx]"             # plus the async client
 ```

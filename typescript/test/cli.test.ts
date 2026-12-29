@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +35,19 @@ function hlPeers(args: string[]): Run {
   });
   return { code: res.status ?? -1, stdout: res.stdout, stderr: res.stderr };
 }
+
+it('runs when started through a link named hl-peers, as npm installs it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hl-peers-bin-'));
+  try {
+    const link = join(dir, 'hl-peers');
+    symlinkSync(CLI, link);
+    const res = spawnSync(process.execPath, [link], { encoding: 'utf8' });
+    assert.equal(res.status, 2);
+    assert.match(res.stdout, /hl-peers query/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {

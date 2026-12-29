@@ -8,6 +8,12 @@ no longer sends may leave the types in a minor version. Per-package entries are 
 
 ## [Unreleased]
 
+## [1.3.1] — 2026-12-29 — The TypeScript `hl-peers` command
+
+- **TypeScript: the installed `hl-peers` command did nothing** and exited 0. It
+  works now. The library was not affected.
+- Python, Rust and Elixir: no change besides the version.
+
 ## [1.3.0] — 2026-12-29 — Fixes to `gossip update`, and today's API fields
 
 All four packages move to 1.3.0. If you use `gossip update` or

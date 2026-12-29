@@ -12,9 +12,9 @@ separate jobs and keeps them separate:
 fuller guide: the shape of the API, the decisions behind it, and the places
 where the shared spec and fixtures needed a reading.
 
-Version **1.3.0**. The default host is `https://api.hypervisor.gg`, with plain
+Version **1.3.1**. The default host is `https://api.hypervisor.gg`, with plain
 paths at the host root. Install it from git (`{:hl_peers, github:
-"HypervisorLabs/hl-peers", tag: "v1.3.0", sparse: "elixir"}`) or as a path
+"HypervisorLabs/hl-peers", tag: "v1.3.1", sparse: "elixir"}`) or as a path
 dependency; it is not on Hex yet.
 
 ---
@@ -25,7 +25,7 @@ dependency; it is not on Hex yet.
 
 `HlPeers.Client.new/1` — `:base_url` (`https://api.hypervisor.gg`),
 `:base_path` (`""`), `:api_key`, `:timeout`, `:user_agent`
-(`hl-peers-elixir/1.3.0`), `:user_agent_suffix`, `:max_retries` (**0**),
+(`hl-peers-elixir/1.3.1`), `:user_agent_suffix`, `:max_retries` (**0**),
 `:max_retry_after`, `:min_poll_interval`, `:cache`, `:adapter`,
 `:adapter_opts`, `:network` (`nil`; the default `network` for every call that
 sets none, **Testnet beta**), and the test seams `:sleep_fun` / `:rand_fun` /

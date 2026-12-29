@@ -4,6 +4,10 @@ The contract is [`CLIENT_SPEC.md`](../CLIENT_SPEC.md).
 
 ## Unreleased
 
+## 1.3.1 — 2026-12-29
+
+- No change besides the version, which all four packages share.
+
 ## 1.3.0 — 2026-12-29
 
 - The `mempool` fields the API no longer sends are gone: `last_checked`,

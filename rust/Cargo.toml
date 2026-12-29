@@ -1,6 +1,6 @@
 [package]
 name = "hl-peers"
-version = "1.3.0"
+version = "1.3.1"
 edition = "2021"
 rust-version = "1.88"
 description = "Client for the Hyperliquid Peer API, and an offline editor for hl-node's override_gossip_config.json"

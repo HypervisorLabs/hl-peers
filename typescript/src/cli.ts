@@ -2,10 +2,11 @@
 /**
  * `hl-peers` — the optional CLI of CLIENT_SPEC.md §8, with the same flags in
  * all four languages so one runbook works against any of them. Zero
- * dependencies: `node:util`'s `parseArgs` and nothing else.
+ * dependencies: only Node's own modules.
  *
  * 🔴 It **never** restarts a node and has no `--restart` / `--apply` flag.
  */
+import { realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import { PeerApiClient } from './client.ts';
@@ -450,10 +451,19 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   }
 }
 
-const isEntrypoint =
-  typeof process !== 'undefined' &&
-  process.argv[1] !== undefined &&
-  /\bcli\.(ts|js|cjs|mjs)$/.test(process.argv[1]);
+/** npm starts this file through a link named `hl-peers`, so follow it first. */
+function startedAsCommand(script: string | undefined): boolean {
+  if (script === undefined) return false;
+  let real = script;
+  try {
+    real = realpathSync(script);
+  } catch {
+    // not a file on disk: judge the name as given
+  }
+  return /\bcli\.(ts|js|cjs|mjs)$/.test(real);
+}
+
+const isEntrypoint = typeof process !== 'undefined' && startedAsCommand(process.argv[1]);
 
 if (isEntrypoint) {
   main().then(

@@ -12,7 +12,7 @@
 
 Client libraries for the **Hyperliquid Peer API** (`https://api.hypervisor.gg`) in
 Elixir, TypeScript, Rust and Python — one contract, four languages, identical
-behaviour. **Version 1.3.0**, for the live v1 API.
+behaviour. **Version 1.3.1**, for the live v1 API.
 
 Query the peer graph by the things a node runner actually asks about — *tier-1
 peers*, *sentries*, *peers in DE that serve the mempool*, *who holds a gossip
@@ -40,7 +40,7 @@ hl-peers gossip update --path ~/override_gossip_config.json \
 
 | | |
 |---|---|
-| packages | `hl_peers` (Hex), `hl-peers` (npm), `hl-peers` (crates.io), `hl-peers` (PyPI); install from the `v1.3.0` tag for now; registry packages will follow |
+| packages | `hl_peers` (Hex), `hl-peers` (npm), `hl-peers` (crates.io), `hl-peers` (PyPI); install from the `v1.3.1` tag for now; registry packages will follow |
 | the base URL | `https://api.hypervisor.gg` (the default; override with `HL_PEER_API_BASE_URL`) |
 | API paths | plain, at the host root: `/peers`, `/peers/{ip}`, `/peers/facets`, `/network-map/graph`, `/network-map/summary` — no `/api`, no `/v1` |
 | tests | fixtures + `tools/mock_server.py` only; the default test run never touches the network |
@@ -79,10 +79,10 @@ Details in `docs/<lang>.md` and each directory's README.
 
 | language | directory | install | entry point | `hl-peers` CLI | `format=gossip_config` helper |
 |---|---|---|---|---|---|
-| Elixir | [`elixir/`](elixir/) | `{:hl_peers, github: "HypervisorLabs/hl-peers", tag: "v1.3.0", sparse: "elixir"}` | `HlPeers.Client`, `HlPeers.GossipConfig` | — | ✓ |
-| TypeScript | [`typescript/`](typescript/) | `npm i https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.0/hl-peers-1.3.0.tgz` | `PeerApiClient`, `GossipConfig` | ✓ | ✓ |
-| Rust | [`rust/`](rust/) | `hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers", tag = "v1.3.0" }` | `hl_peers::Client`, `::GossipConfig` | ✓ | ✓ |
-| Python | [`python/`](python/) | `pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers@v1.3.0#subdirectory=python"` | `hl_peers.Client`, `hl_peers.GossipConfig` | ✓ | ✓ |
+| Elixir | [`elixir/`](elixir/) | `{:hl_peers, github: "HypervisorLabs/hl-peers", tag: "v1.3.1", sparse: "elixir"}` | `HlPeers.Client`, `HlPeers.GossipConfig` | — | ✓ |
+| TypeScript | [`typescript/`](typescript/) | `npm i https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.1/hl-peers-1.3.1.tgz` | `PeerApiClient`, `GossipConfig` | ✓ | ✓ |
+| Rust | [`rust/`](rust/) | `hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers", tag = "v1.3.1" }` | `hl_peers::Client`, `::GossipConfig` | ✓ | ✓ |
+| Python | [`python/`](python/) | `pip install "hl-peers @ git+https://github.com/HypervisorLabs/hl-peers@v1.3.1#subdirectory=python"` | `hl_peers.Client`, `hl_peers.GossipConfig` | ✓ | ✓ |
 
 The shape is the same everywhere:
 

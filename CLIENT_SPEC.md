@@ -1,6 +1,6 @@
 # CLIENT_SPEC — normative behaviour for every hl-peers client
 
-**Status:** normative. **Version:** 1.3.0, tracking the live API:
+**Status:** normative. **Version:** 1.3.1, tracking the live API:
 `spec/peer-api-v1.openapi.yaml` (a copy of the producer's public
 document — see `spec/SOURCE.md`).
 

@@ -3,7 +3,7 @@
 A client for the Hyperliquid **Peer API**, and an offline editor for hl-node's
 `override_gossip_config.json`. Implements [`CLIENT_SPEC.md`](../CLIENT_SPEC.md).
 
-**Version 1.3.0**, tracking the live API at **`https://api.hypervisor.gg`**
+**Version 1.3.1**, tracking the live API at **`https://api.hypervisor.gg`**
 (plain paths at the host root: `/peers`, `/peers/{ip}`, `/peers/facets`,
 `/network-map/graph`, `/network-map/summary`). 
 
@@ -13,7 +13,7 @@ From git or by path:
 
 ```toml
 [dependencies]
-hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers", tag = "v1.3.0" }
+hl-peers = { git = "https://github.com/HypervisorLabs/hl-peers", tag = "v1.3.1" }
 # or
 hl-peers = { path = "../hl-peers/rust" }
 # offline config editing only — no HTTP dependency at all:

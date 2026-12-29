@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.3.1 — 2026-12-29
+
+- The `hl-peers` command did nothing, and exited 0, when started through the link
+  that npm makes (`npx hl-peers`, `node_modules/.bin/hl-peers`). It works now.
+
 ## 1.3.0 — 2026-12-29
 
 - The `mempool` fields the API no longer sends are gone: `last_checked`,

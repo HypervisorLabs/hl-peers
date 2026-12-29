@@ -1,6 +1,6 @@
 # `hl-peers` — TypeScript client
 
-**1.3.0**, for the Hyperliquid Peer API at `https://api.hypervisor.gg` (plain
+**1.3.1**, for the Hyperliquid Peer API at `https://api.hypervisor.gg` (plain
 paths at the host root: `/peers`, `/peers/{ip}`, `/peers/facets`,
 `/network-map/graph`, `/network-map/summary`).
 
@@ -21,7 +21,7 @@ answer into an `override_gossip_config.json` your node can boot from.
 From the release (the package is not on npm yet):
 
 ```bash
-npm install https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.0/hl-peers-1.3.0.tgz
+npm install https://github.com/HypervisorLabs/hl-peers/releases/download/v1.3.1/hl-peers-1.3.1.tgz
 ```
 
 From a clone, build it first (the published surface is `dist/`, and a fresh
